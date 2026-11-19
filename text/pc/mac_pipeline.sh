@@ -16,11 +16,16 @@ say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 writable() { mount | grep -q " on $SHARE (smbfs" && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
 SMB_URL="smb://<pc-address>/factor_share"
 DONE_NAME=DONE_v2.json                       # qwen-v2 的完成标记（v1 的 DONE.json 不再等）
-pc_failed_now() {
-  local f="$SHARE/results/FAILED.txt" ready="$SHARE/step4_package/PACKAGE_READY.txt" lf
-  lf="$SHARE/logs/$(tr -d '\r\357\273\277' < "$SHARE/logs/LATEST.txt" 2>/dev/null)"
-  [ -f "$f" ] && [ -f "$lf" ] && [ "$lf" -nt "$ready" ] && [ "$f" -nt "$ready" ]
+# 当前 PC 运行是不是在这次的包拷过去以后才启动的：比较日志文件名里的启动时间（run_on_pc_YYYYmmdd_HHMMSS.log）
+# 和 PACKAGE_READY.txt 里的拷贝时间（旧运行的日志一直在追加，不能用修改时间比）
+pc_run_is_new() {
+  local lf ready
+  lf=$(tr -d '\r\357\273\277' < "$SHARE/logs/LATEST.txt" 2>/dev/null)
+  ready=$(tr -d -- '-: \r\n' < "$SHARE/step4_package/PACKAGE_READY.txt" 2>/dev/null)   # 20261119133027
+  lf=${lf#run_on_pc_}; lf=${lf%.log}; lf=${lf/_/}                                       # 20261119121645
+  [ -n "$lf" ] && [ -n "$ready" ] && [ "$lf" \> "$ready" ]
 }
+pc_failed_now() { [ -f "$SHARE/results/FAILED.txt" ] && pc_run_is_new; }
 
 # 等共享文件夹可写；断开时在日志里写一行「共享文件夹未挂载」（只写一次），提示用户在访达里 ⌘K 重连
 wait_share() {
