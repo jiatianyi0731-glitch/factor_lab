@@ -8,5 +8,5 @@ pytest
 yfinance
 requests
 lxml
-# 第 3 步: hmmlearn
+hmmlearn  # 第 3 步
 # 第 4-5 步: torch transformers
