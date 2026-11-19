@@ -152,15 +152,42 @@ def test_client_cache_retry_and_rate(tmp_path, monkeypatch):
         ed.EdgarClient(user_agent="x y@z", max_per_sec=20, cache_dir=tmp_path, session=sess)
 
 
-def test_rate_limiter_spacing(monkeypatch):
+def test_rate_limiter_spacing(tmp_path):
     import text.edgar as ed
 
-    rl = ed.RateLimiter(8.0)
-    t = [time.monotonic()]
-    for _ in range(9):
+    for lock in (None, tmp_path / ".ratelimit"):
+        rl = ed.RateLimiter(8.0, lock)
+        t = []
+        for _ in range(9):
+            rl.wait()
+            t.append(time.monotonic())
+        assert t[-1] - t[0] >= 8 / 8.0 - 0.02  # 9 次请求至少跨 1 秒
+
+
+def _worker(lock, n, q):
+    import text.edgar as ed
+
+    rl = ed.RateLimiter(8.0, lock)
+    for _ in range(n):
         rl.wait()
-        t.append(time.monotonic())
-    assert t[-1] - t[1] >= 8 / 8.0 - 0.02  # 9 次请求至少跨 1 秒
+        q.put(time.time())
+
+
+def test_rate_limiter_across_processes(tmp_path):
+    """两个进程共用同一个锁文件：合起来的频率仍不超过上限。"""
+    import multiprocessing as mp
+
+    ctx = mp.get_context("spawn")
+    q = ctx.Queue()
+    lock = tmp_path / ".ratelimit"
+    ps = [ctx.Process(target=_worker, args=(lock, 6, q)) for _ in range(2)]
+    for p in ps:
+        p.start()
+    for p in ps:
+        p.join(60)
+    ts = sorted(q.get() for _ in range(12))
+    gaps = np.diff(ts)
+    assert gaps.min() >= 1 / 8.0 - 0.01
 
 
 def test_user_agent_required(tmp_path, monkeypatch):

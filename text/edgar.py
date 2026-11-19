@@ -63,19 +63,50 @@ def load_user_agent(path: Path = tcfg.UA_FILE) -> str:
 
 
 class RateLimiter:
-    """线程安全的最小间隔限速器：任意两次请求的开始时间至少相隔 1/max_per_sec 秒。"""
+    """跨线程、跨进程的最小间隔限速器：任意两次请求的开始时间至少相隔 1/max_per_sec 秒。
 
-    def __init__(self, max_per_sec: float):
+    「下一次允许请求的时刻」存在一个共享文件里（默认 ``data/cache/edgar/.ratelimit``），
+    用 ``fcntl`` 文件锁保护，所以同一台机器上同时运行的多个下载进程（例如第 4 步和
+    第 5 步）加起来也不会超过上限。``lock_path=None`` 时只在本进程内限速。
+    """
+
+    def __init__(self, max_per_sec: float, lock_path: Path | None = None):
         self.interval = 1.0 / max_per_sec
         self._lock = threading.Lock()
         self._next = 0.0
+        self.lock_path = Path(lock_path) if lock_path else None
+        if self.lock_path:
+            self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+            self.lock_path.touch(exist_ok=True)
+
+    def _reserve(self) -> float:
+        """预约一个请求时刻（墙上时间），返回它。"""
+        if self.lock_path is None:
+            now = time.time()
+            t = max(now, self._next)
+            self._next = t + self.interval
+            return t
+        import fcntl
+
+        with open(self.lock_path, "r+") as fh:
+            fcntl.flock(fh, fcntl.LOCK_EX)
+            try:
+                raw = fh.read().strip()
+                nxt = float(raw) if raw else 0.0
+                now = time.time()
+                t = max(now, nxt)
+                fh.seek(0)
+                fh.truncate()
+                fh.write(repr(t + self.interval))
+                fh.flush()
+            finally:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+        return t
 
     def wait(self) -> None:
         with self._lock:
-            now = time.monotonic()
-            t = max(now, self._next)
-            self._next = t + self.interval
-        delay = t - time.monotonic()
+            t = self._reserve()
+        delay = t - time.time()
         if delay > 0:
             time.sleep(delay)
 
@@ -98,7 +129,7 @@ class EdgarClient:
         self.cache_dir = Path(cache_dir)
         self.offline = offline
         self.user_agent = None if offline else (user_agent or load_user_agent())
-        self.limiter = RateLimiter(max_per_sec)
+        self.limiter = RateLimiter(max_per_sec, None if offline else self.cache_dir / ".ratelimit")
         self.max_retries = max_retries
         self.timeout = timeout
         self.session = session or requests.Session()
