@@ -81,3 +81,16 @@ SUBPERIODS = [
 ]
 COST_GRID_BPS = (0, 10, 20, 30)
 TRAIN_YEARS_GRID = (3, 5, 8)
+
+# ----------------------------------------------------------------------------
+# Frozen hold-out settings (fixed after the dev-period S5-S7 results, before the
+# first hold-out run; do not change them based on hold-out results)
+# ----------------------------------------------------------------------------
+# Training window: keep the pre-specified 5 years.  8 years looked a bit better
+# on the dev test periods (LightGBM IC 0.014 vs 0.009) but the gap is not
+# significant and choosing it would be tuning on the dev test set.
+HOLDOUT_TRAIN_YEARS = 5
+# Main portfolio: biweekly rebalancing, the turnover remedy that worked best in
+# S6 for ridge/LightGBM.  Weekly results are reported alongside.
+HOLDOUT_REBALANCE_EVERY = 2
+HOLDOUT_REBALANCE_LABEL = "每两周"
