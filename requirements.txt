@@ -9,4 +9,5 @@ yfinance
 requests
 lxml
 hmmlearn  # 第 3 步
-# 第 4-5 步: torch transformers
+torch  # 第 4-5 步
+transformers  # 第 4-5 步
