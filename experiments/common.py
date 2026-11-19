@@ -92,6 +92,8 @@ def fmt_table(df: pd.DataFrame, pct_cols=(), digits: int = 3) -> str:
     for c in out.columns:
         if c in pct_cols:
             out[c] = out[c].map(lambda v: "" if pd.isna(v) else f"{100 * v:.1f}%")
+        elif c in INT_COLS:
+            out[c] = out[c].map(lambda v: "" if pd.isna(v) else f"{int(v)}")
         elif pd.api.types.is_float_dtype(out[c]):
             out[c] = out[c].map(lambda v: "" if pd.isna(v) else f"{v:.{digits}f}")
     cols = [out.index.name or ""] + list(out.columns)
@@ -101,6 +103,7 @@ def fmt_table(df: pd.DataFrame, pct_cols=(), digits: int = 3) -> str:
     return "\n".join(lines)
 
 
+INT_COLS = ("周数",)
 PERF_PCT = ("年化收益", "年化波动", "最大回撤", "超额(vs SPY)", "周换手")
 IC_PCT = ("IC>0 占比",)
 
