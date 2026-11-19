@@ -112,11 +112,29 @@ _BOILERPLATE = re.compile(
     r"duly caused this report|furnished (herewith|as Exhibit|pursuant)|"
     r"non-GAAP financial measures? (should|is|are) not|reconciliation of (these|the|such) non-GAAP|"
     r"risk factors? (described|discussed|included)|annual report on form 10-k|"
-    r"undertakes no obligation|could cause actual results",
+    r"undertakes no obligation|could cause actual results|^Item \d{1,2}\.\d{2}\b",
     re.I)
 _SENT_SPLIT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[\"'(\[]?[A-Z0-9•])")
 _ABBREV = re.compile(r"\b(Inc|Corp|Co|Ltd|No|Mr|Mrs|Ms|Dr|Jr|Sr|St|vs|approx|U\.S|N\.A|L\.P|"
                      r"L\.L\.C|S\.A|N\.V|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.$")
+
+
+_END_PUNCT = re.compile(r"[.!?:;\"”’)\]]$")
+
+
+def _merge_wrapped_lines(text: str) -> list[str]:
+    """把被硬换行切开的段落接回去：上一行没有句末标点、下一行以小写字母开头时合并。"""
+    paras: list[str] = []
+    for ln in text.split("\n"):
+        ln = ln.strip()
+        if not ln:
+            paras.append("")
+            continue
+        if paras and paras[-1] and not _END_PUNCT.search(paras[-1]) and (ln[0].islower() or ln[0] in ",;"):
+            paras[-1] += " " + ln
+        else:
+            paras.append(ln)
+    return paras
 
 
 def split_sentences(text: str, min_words: int = 5, max_words: int = 120,
@@ -126,7 +144,7 @@ def split_sentences(text: str, min_words: int = 5, max_words: int = 120,
     太长的句子（表格残片、无标点的大段）按 ``max_words`` 个词截断。
     """
     out = []
-    for para in text.split("\n"):
+    for para in _merge_wrapped_lines(text):
         para = para.strip()
         if not para:
             continue

@@ -46,6 +46,15 @@ def test_split_sentences_filters():
     assert any("U.S. business was strong" in x for x in s)  # 缩写不切断
 
 
+def test_split_sentences_merges_wrapped_lines():
+    text = ("AMETEK today announced its financial results\nfor the three month and full year periods.\n"
+            "Fourth Quarter Adjusted Earnings per Share up 15%\nSales were up 9% over the same period last year.")
+    s = split_sentences(text)
+    assert s[0] == "AMETEK today announced its financial results for the three month and full year periods."
+    assert s[1] == "Fourth Quarter Adjusted Earnings per Share up 15%"  # 标题不和下一句合并
+    assert len(s) == 3
+
+
 def test_10k_item1_skips_table_of_contents():
     t = ("Table of Contents\nItem 1. Business 3\nItem 1A. Risk Factors 10\n"
          "PART I\nItem 1. Business\nWe design and sell widgets to many customers worldwide. " * 1

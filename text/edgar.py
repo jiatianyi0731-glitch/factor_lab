@@ -338,7 +338,7 @@ def bulk_download(client: EdgarClient, filings: pd.DataFrame,
     返回每份公告的下载结果（:func:`download_filing` 的返回值）；失败的记在 ``error`` 列。
     """
     doc_types = tuple(doc_types)
-    results, t0, n = [], time.time(), len(filings)
+    results, t0, n, req0 = [], time.time(), len(filings), client.n_requests
     rows = filings.to_dict("records")
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(download_filing, client, r, doc_types): r for r in rows}
@@ -351,6 +351,7 @@ def bulk_download(client: EdgarClient, filings: pd.DataFrame,
                                 "error": f"{type(exc).__name__}: {exc}"})
             if i % log_every == 0 or i == n:
                 el = time.time() - t0
-                log(f"[{time.strftime('%H:%M:%S')}] {i}/{n} 份，{client.n_requests} 次请求，"
-                    f"{client.n_requests / max(el, 1e-9):.1f} 次/秒，已用 {el / 60:.1f} 分钟")
+                nreq = client.n_requests - req0
+                log(f"[{time.strftime('%H:%M:%S')}] {i}/{n} 份，本批 {nreq} 次请求，"
+                    f"{nreq / max(el, 1e-9):.1f} 次/秒，已用 {el / 60:.1f} 分钟")
     return pd.DataFrame(results)
