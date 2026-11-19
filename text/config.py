@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -31,7 +32,8 @@ MARKET_CLOSE = "16:00"
 # ----------------------------------------------------------------------------
 # 打分
 # ----------------------------------------------------------------------------
-SCORES_DIR = base.CACHE_DIR / "text_scores"       # 打分结果（不进 git），每个版本一个文件
+# 打分结果（不进 git），每个版本一个目录；环境变量 TEXT_SCORES_DIR 可以改到别处（测试用）
+SCORES_DIR = Path(os.environ.get("TEXT_SCORES_DIR", base.CACHE_DIR / "text_scores"))
 FINBERT_MODEL = "ProsusAI/finbert"
 FINBERT_MAX_SENTENCES = 200      # 每篇最多打分的句子数（按出现顺序），记录在版本号里
 FINBERT_MAX_TOKENS = 128         # 每句截断长度
