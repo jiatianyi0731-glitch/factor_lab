@@ -233,3 +233,20 @@ def test_filing_index_and_download(tmp_path):
     assert out["EX-99.1"] == "a8-kex991q3202307012023.htm" and out["accepted"] == "2023-08-03 16:30:44"
     n = len(sess.calls)
     assert ed.download_filing(c, f) == out and len(sess.calls) == n  # 断点续传：不再请求
+
+
+def test_load_version_dedupes_and_reports(tmp_path):
+    from text.store import ScoreStore, duplicate_report, load_version
+
+    st = ScoreStore("m/x", "rev", "v1", root=tmp_path)
+    st.append(pd.DataFrame({"accession": ["a", "b"], "score": [0.1, 0.2], "label": ["up", "down"]}))
+    # 模拟另一个进程写了重复的分块：a 相同，b 不一致
+    extra = pd.DataFrame({"accession": ["a", "b"], "score": [0.1, 0.5], "label": ["up", "down"],
+                          "model": "m/x", "model_revision": "rev", "prompt_version": "v1", "variant": "raw",
+                          "scored_at": pd.Timestamp.now() + pd.Timedelta("1h")})
+    extra.to_parquet(st.dir / "part-00001.parquet")
+    raw = load_version(st.dir.name, root=tmp_path, dedupe=False)
+    assert len(raw) == 4
+    assert duplicate_report(raw) == {"rows": 2, "accessions": 2, "inconsistent": 1}
+    d = load_version(st.dir.name, root=tmp_path)
+    assert list(d["accession"]) == ["a", "b"] and d.loc[d.accession == "b", "score"].item() == 0.2

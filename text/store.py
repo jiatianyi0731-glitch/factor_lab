@@ -97,6 +97,36 @@ def list_versions(root: Path = tcfg.SCORES_DIR) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def load_version(dirname: str, root: Path = tcfg.SCORES_DIR) -> pd.DataFrame:
+def duplicate_report(df: pd.DataFrame, tol: float = 1e-6) -> dict:
+    """同一个 accession 出现多行的情况：``rows`` 多出来的行数，``accessions`` 涉及的公告数，
+    ``inconsistent`` 其中各行结果不一致的公告数（数值列差 > ``tol``，或文字列不同；不比 scored_at）。
+
+    来源：同一份公告挂在两个 CIK 下（正文表里有两行），或者 PC 上同时开着两个运行、往同一个
+    版本目录写了重复的分块。"""
+    dup = df[df["accession"].duplicated(keep=False)]
+    out = {"rows": int(df["accession"].duplicated().sum()), "accessions": int(dup["accession"].nunique()),
+           "inconsistent": 0}
+    if dup.empty:
+        return out
+    skip = {"accession", "scored_at", "model", "model_revision", "prompt_version", "variant"}
+    num = [c for c in dup.columns if c not in skip and pd.api.types.is_numeric_dtype(dup[c])]
+    txt = [c for c in dup.columns if c not in skip and c not in num]
+    g = dup.groupby("accession")
+    bad = pd.Series(False, index=g.size().index)
+    if num:
+        bad |= ((g[num].max() - g[num].min()).abs() > tol).any(axis=1)
+    if txt:
+        bad |= (g[txt].nunique(dropna=False) > 1).any(axis=1)
+    out["inconsistent"] = int(bad.sum())
+    return out
+
+
+def load_version(dirname: str, root: Path = tcfg.SCORES_DIR, dedupe: bool = True) -> pd.DataFrame:
+    """读一个版本的全部分块。``dedupe=True`` 时每个 accession 只留最早打分的一行
+    （重复情况用 ``duplicate_report`` 查看）。"""
     d = Path(root) / dirname
-    return pd.concat([pd.read_parquet(p) for p in sorted(d.glob("part-*.parquet"))], ignore_index=True)
+    df = pd.concat([pd.read_parquet(p) for p in sorted(d.glob("part-*.parquet"))], ignore_index=True)
+    if dedupe and "accession" in df:
+        order = df.sort_values("scored_at", kind="stable") if "scored_at" in df else df
+        df = order.drop_duplicates("accession", keep="first").sort_index().reset_index(drop=True)
+    return df

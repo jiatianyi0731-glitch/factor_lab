@@ -18,6 +18,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
 from experiments.text_common import FIG_DIR, RES_DIR, find_version, scores  # noqa: E402
+from text.store import duplicate_report, load_version  # noqa: E402
 from text import score_llm2 as s2  # noqa: E402
 
 plt.rcParams["font.sans-serif"] = ["PingFang SC", "Heiti SC", "Arial Unicode MS", "DejaVu Sans"]
@@ -40,8 +41,10 @@ def check(model: str) -> str:
     for v in ("raw", "anon"):
         d = find_version(model, v, "qwen-v2")
         if d:
-            data[v] = scores(d)
-            out.append(f"- {v}：`{d}`，{len(data[v]):,} 份")
+            rep = duplicate_report(load_version(d, dedupe=False))
+            data[v] = scores(d)  # 按 accession 去重，留最早打分的一行
+            out.append(f"- {v}：`{d}`，{len(data[v]):,} 份；重复 {rep['rows']} 行（涉及 {rep['accessions']} 份），"
+                       f"其中结果不一致 {rep['inconsistent']} 份")
     if "raw" not in data:
         raise SystemExit(f"没有 {model} 的 qwen-v2 结果")
     for v, df in data.items():

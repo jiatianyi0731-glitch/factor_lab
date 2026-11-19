@@ -87,7 +87,7 @@ bulk_download(c, f, doc_types=(), workers=4)                   # 批量
 
 **v1（`score_llm.py`，只留作记录，T4–T6 不用）**：贪心解码（`do_sample=False`，等价于 temperature 0），系统提示和用户提示的全文见 `score_llm.py`（版本 `qwen-v1`）。要求只输出 JSON：`sentiment`（−1 到 1）、`guidance`（raised / lowered / maintained / not_mentioned，比文档的三类多了「维持」，因为重申指引很常见）、`event_type`（earnings、guidance、management_change、merger_acquisition、financing、dividend_buyback、legal_regulatory、restructuring、shareholder_vote、other）。长文件按 1,500 个 token 切段，最多 2 段（见文末），逐段打分后汇总：情绪按段长加权平均；只要有一段说上调（且没有一段说下调）就算上调，下调同理；事件类型取第一段的。回复先按 JSON 解析，失败时用正则逐个字段提取，`parse_ok_frac` 记录每篇有多少段解析成功。
 
-**存储**：每个版本（模型名 × 修订号 × 打分规则或提示词版本 × 原文/匿名）一个目录 `data/cache/text_scores/{模型}__{修订号}__{版本}__{raw|anon}/`。`meta.json` 里存提示词全文和参数，每批结果追加成一个新的 `part-*.parquet`，已有的文件从不改写。同一版本下提示词不一致时直接报错，必须换版本号。已经打过分的公告会跳过，可以随时中断。
+**存储**：每个版本（模型名 × 修订号 × 打分规则或提示词版本 × 原文/匿名）一个目录 `data/cache/text_scores/{模型}__{修订号}__{版本}__{raw|anon}/`。`meta.json` 里存提示词全文和参数，每批结果追加成一个新的 `part-*.parquet`，已有的文件从不改写。同一版本下提示词不一致时直接报错，必须换版本号。已经打过分的公告会跳过，可以随时中断。读取时（`load_version`）按 accession 去重，每份只留最早打分的一行；`duplicate_report` 报告重复行数和其中结果不一致的份数。重复有两种来源：同一份公告挂在两个 CIK 下（FinBERT 原文版有 4 份公告共 12 行重复，结果一致），或者 PC 上同时开着两个运行、往同一个目录写了分块。
 
 <!-- T3 -->
 
