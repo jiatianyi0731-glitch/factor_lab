@@ -33,6 +33,24 @@ def universe_mask(panel, members=None) -> pd.DataFrame:
     return adj.notna() & cols
 
 
+def in_index_mask(panel, constituents: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Stricter universe for bias diagnostics: current members only from their ``date_added`` on.
+
+    This removes the "future addition" part of survivorship bias (stocks that are
+    in today's list because they later grew into the index) but not the
+    "deletion" part (former members that were dropped or went bankrupt are
+    still missing).  ``date_added`` is the most recent addition date on
+    Wikipedia, so re-added companies are excluded before their re-addition.
+    """
+    cons = load_constituents() if constituents is None else constituents
+    added = pd.to_datetime(cons.set_index("ticker")["date_added"])
+    added = added.reindex(panel.adj_close.columns)
+    dates = panel.adj_close.index.to_numpy()[:, None]
+    after = pd.DataFrame(dates >= added.to_numpy()[None, :], index=panel.adj_close.index,
+                         columns=panel.adj_close.columns)
+    return universe_mask(panel, cons["ticker"]) & after
+
+
 def get_universe(date, panel=None, members=None) -> list[str]:
     """Tickers in the universe on ``date`` (sorted).
 
