@@ -108,7 +108,10 @@ class FinBERT:
 
 
 def run(docs: pd.DataFrame, device: str | None = None, batch_size: int = 64,
-        docs_per_chunk: int = 64, variant: str = "raw", log=print) -> ScoreStore:
+        docs_per_chunk: int = 64, variant: str = "raw", log=None) -> ScoreStore:
+    from functools import partial
+
+    log = log or partial(print, flush=True)
     fb = FinBERT(device)
     store = ScoreStore(tcfg.FINBERT_MODEL, fb.revision, SCORER_VERSION, variant,
                        meta={"max_sentences": tcfg.FINBERT_MAX_SENTENCES,

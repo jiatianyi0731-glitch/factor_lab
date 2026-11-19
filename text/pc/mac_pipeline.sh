@@ -1,0 +1,54 @@
+#!/bin/bash
+# Mac 端后台流程（Mac → PC → Mac）：
+#   等 8-K 全部下载完 → 解析 → 打包 → 等 /Volumes/factor_share 挂载且可写后拷过去
+#   → Mac 上跑 Qwen 1.5B 小样本（调试用）→ 等 PC 写 results/DONE.json → 把打分结果拷回 data/cache/text_scores/
+#   nohup bash text/pc/mac_pipeline.sh > data/cache/mac_pipeline.log 2>&1 &
+# 不会自己挂载共享文件夹（要输 PC 的密码，留给用户）。
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+caffeinate -i -w $$ &            # 这个脚本运行期间不让 Mac 空闲睡眠
+SHARE=/Volumes/factor_share
+PKG=data/cache/pc_package/step4_package
+say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
+
+writable() { [ -d "$SHARE" ] && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
+
+if [ ! -f data/cache/pc_package/.copied ]; then
+  say "等 8-K 下载完成"
+  until grep -q "完成：" data/cache/edgar/download_stdout.log; do sleep 60; done
+  grep "完成：" data/cache/edgar/download_stdout.log | tail -1
+  say "解析正文"
+  .venv/bin/python -m text.build_docs || { say "解析失败"; exit 1; }
+  say "打包"
+  bash text/pc/make_package.sh || { say "打包失败"; exit 1; }
+  say "等共享文件夹 $SHARE 挂载并可写（每 3 分钟检查一次）"
+  until writable; do sleep 180; done
+  say "拷贝到 $SHARE/step4_package"
+  [ -e "$SHARE/step4_package" ] && mv "$SHARE/step4_package" "$SHARE/step4_package.old_$(date +%Y%m%d_%H%M%S)"
+  rm -rf "$SHARE/step4_package.partial"
+  if cp -R "$PKG" "$SHARE/step4_package.partial" && mv "$SHARE/step4_package.partial" "$SHARE/step4_package"; then
+    date '+%Y-%m-%d %H:%M:%S' > "$SHARE/step4_package/PACKAGE_READY.txt"
+    touch data/cache/pc_package/.copied
+    say "已拷贝，PC 上可以运行 step4_package\\run_on_pc.ps1"
+  else
+    say "拷贝失败"; exit 1
+  fi
+fi
+
+if [ ! -f data/cache/mac_qwen_sample.done ]; then
+  say "Mac：Qwen 1.5B 小样本（60 份，原文 + 匿名）"
+  .venv/bin/python -m text.score_llm --model Qwen/Qwen2.5-1.5B-Instruct --sample 60 --variants raw anon 2>&1 \
+    | grep -v -i "warn\|Loading weights\|Redirects" && touch data/cache/mac_qwen_sample.done
+fi
+
+say "等 PC 完成（$SHARE/results/DONE.json，每 5 分钟检查一次）"
+until [ -f "$SHARE/results/DONE.json" ]; do
+  if [ -f "$SHARE/results/FAILED.txt" ] && [ ! -f data/cache/pc_failed_seen ]; then
+    say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")"; touch data/cache/pc_failed_seen
+  fi
+  sleep 300
+done
+say "取回打分结果"
+mkdir -p data/cache/text_scores
+rsync -a "$SHARE/results/text_scores/" data/cache/text_scores/ && cp "$SHARE/results/DONE.json" data/cache/pc_results_DONE.json \
+  && touch data/cache/pc_results_imported.done && say "结果已取回到 data/cache/text_scores/"

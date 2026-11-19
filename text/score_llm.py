@@ -4,9 +4,9 @@ Mac（调试，1.5B–3B，小样本）::
 
     .venv/bin/python -m text.score_llm --model Qwen/Qwen2.5-1.5B-Instruct --sample 40 --variants raw anon
 
-台式机（CUDA，7B 全量业绩公告；先按 README「台式机」一节准备数据）::
+Windows PC（RTX 5070 Ti 16 GB，7B 4-bit，全部业绩公告；由 text/pc/run_on_pc.ps1 调用）::
 
-    python -m text.score_llm --model Qwen/Qwen2.5-7B-Instruct --device cuda --dtype bfloat16 \
+    python -m text.score_llm --model Qwen/Qwen2.5-7B-Instruct --device cuda --quant nf4 \
         --batch-size 16 --earnings-only --variants raw anon
 
 * 贪心解码（``do_sample=False``，等价于 temperature 0），结果可复现。
@@ -101,8 +101,20 @@ def aggregate_chunks(chunks: list[dict], lengths: list[int]) -> dict:
             "n_chunks": len(chunks), "parse_ok_frac": float(np.mean([c["parse_ok"] for c in chunks]))}
 
 
+QUANT_CHOICES = ("none", "nf4", "int8")
+
+
+def prompt_version(quant: str = "none") -> str:
+    """打分版本号：量化会改变结果，所以写进版本号（qwen-v1 / qwen-v1-nf4）。"""
+    return PROMPT_VERSION if quant in (None, "none") else f"{PROMPT_VERSION}-{quant}"
+
+
 class QwenScorer:
-    def __init__(self, model_name: str, device: str | None = None, dtype: str = "auto"):
+    """``quant="nf4"``：bitsandbytes 4-bit NF4（双重量化，bf16 计算），7B 约占 5.5 GB 显存，
+    16 GB 的卡放得下；``"int8"``：LLM.int8()，约 8 GB，但生成慢得多。量化只支持 CUDA。"""
+
+    def __init__(self, model_name: str, device: str | None = None, dtype: str = "auto",
+                 quant: str = "none"):
         import torch
         from transformers import AutoModelForCausalLM, AutoTokenizer
 
@@ -111,13 +123,27 @@ class QwenScorer:
         self.torch = torch
         self.model_name = model_name
         self.device = pick_device(device)
+        self.quant = quant or "none"
         torch_dtype = {"auto": (torch.bfloat16 if self.device == "cuda" else
                                 torch.float16 if self.device == "mps" else torch.float32),
                        "bfloat16": torch.bfloat16, "float16": torch.float16,
                        "float32": torch.float32}[dtype]
         self.tok = AutoTokenizer.from_pretrained(model_name, padding_side="left")
-        self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=torch_dtype)
-        self.model.to(self.device).eval()
+        if self.quant == "none":
+            self.model = AutoModelForCausalLM.from_pretrained(model_name, dtype=torch_dtype)
+            self.model.to(self.device).eval()
+        else:
+            from transformers import BitsAndBytesConfig
+
+            if self.device != "cuda":
+                raise ValueError("bitsandbytes 量化只支持 CUDA")
+            qc = (BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4",
+                                     bnb_4bit_use_double_quant=True,
+                                     bnb_4bit_compute_dtype=torch.bfloat16)
+                  if self.quant == "nf4" else BitsAndBytesConfig(load_in_8bit=True))
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_name, quantization_config=qc, dtype=torch.bfloat16, device_map={"": 0})
+            self.model.eval()
         from text.score_finbert import model_revision
 
         self.revision = model_revision(model_name)
@@ -141,6 +167,18 @@ class QwenScorer:
         new = out[:, enc["input_ids"].shape[1]:]
         return self.tok.batch_decode(new, skip_special_tokens=True)
 
+    def _generate_safe(self, prompts: list[str]) -> list[str]:
+        """显存不够（CUDA OOM）时把这一批对半拆开重试，直到 batch = 1。"""
+        try:
+            return self.generate(prompts)
+        except self.torch.cuda.OutOfMemoryError:
+            if len(prompts) == 1:
+                raise
+            self.torch.cuda.empty_cache()
+            h = len(prompts) // 2
+            print(f"  CUDA 显存不足，batch {len(prompts)} → {h}", flush=True)
+            return self._generate_safe(prompts[:h]) + self._generate_safe(prompts[h:])
+
     def score_texts(self, texts: list[str], batch_size: int = 1) -> list[dict]:
         jobs = []  # (doc index, prompt, chunk length)
         for k, t in enumerate(texts):
@@ -149,7 +187,7 @@ class QwenScorer:
                 jobs.append((k, self._prompt(c, j + 1, len(chunks)), len(c)))
         replies = []
         for i in range(0, len(jobs), batch_size):
-            replies += self.generate([p for _, p, _ in jobs[i:i + batch_size]])
+            replies += self._generate_safe([p for _, p, _ in jobs[i:i + batch_size]])
         per_doc: dict[int, list] = {}
         for (k, _, n), r in zip(jobs, replies):
             per_doc.setdefault(k, []).append((parse_reply(r), n, r))
@@ -168,18 +206,21 @@ def doc_text(body: str, ex99: str) -> str:
 
 
 def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dtype="auto",
-        batch_size: int = 1, docs_per_part: int = 20, log=print) -> dict:
+        batch_size: int = 1, docs_per_part: int = 20, quant: str = "none", log=None) -> dict:
+    from functools import partial
+
     from text.anonymize import anonymize_docs
 
-    scorer = QwenScorer(model_name, device, dtype)
+    log = log or partial(print, flush=True)
+    scorer = QwenScorer(model_name, device, dtype, quant)
     meta = {"system_prompt": SYSTEM_PROMPT, "prompt": USER_TEMPLATE,
             "chunk_tokens": tcfg.LLM_CHUNK_TOKENS, "max_chunks": tcfg.LLM_MAX_CHUNKS,
             "max_new_tokens": tcfg.LLM_MAX_NEW_TOKENS, "decoding": "greedy (temperature 0)",
-            "device": scorer.device}
+            "device": scorer.device, "quantization": scorer.quant}
     stores = {}
     texts_raw = [doc_text(b, e) for b, e in zip(docs["body_text"], docs["ex99_text"])]
     for v in variants:
-        store = ScoreStore(model_name, scorer.revision, PROMPT_VERSION, v, meta=meta)
+        store = ScoreStore(model_name, scorer.revision, prompt_version(scorer.quant), v, meta=meta)
         stores[v] = store
         texts = texts_raw if v == "raw" else anonymize_docs(docs, texts_raw)
         done = store.done_ids()
@@ -209,6 +250,8 @@ def main(argv=None):
     ap.add_argument("--sample", type=int, default=None, help="随机抽 N 份（种子固定），Mac 调试用")
     ap.add_argument("--variants", nargs="+", default=["raw"], choices=["raw", "anon"])
     ap.add_argument("--start", default=None, help="只打分 available_date >= START 的公告")
+    ap.add_argument("--quant", default="none", choices=QUANT_CHOICES,
+                    help="nf4：bitsandbytes 4-bit（16 GB 显存跑 7B 用这个）")
     args = ap.parse_args(argv)
     docs = load_docs(columns=["accession", "cik", "tickers", "company", "is_earnings", "body_text",
                               "ex99_text", "available_date"])
@@ -219,7 +262,7 @@ def main(argv=None):
     docs = docs.sort_values("available_date").reset_index(drop=True)
     if args.sample:
         docs = sample_for_llm(docs, args.sample)
-    run(docs, args.model, args.variants, args.device, args.dtype, args.batch_size)
+    run(docs, args.model, args.variants, args.device, args.dtype, args.batch_size, quant=args.quant)
 
 
 def sample_for_llm(docs: pd.DataFrame, n: int, seed: int = 42) -> pd.DataFrame:

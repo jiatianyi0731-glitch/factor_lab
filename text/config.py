@@ -40,7 +40,7 @@ FINBERT_MAX_TOKENS = 128         # 每句截断长度
 QWEN_MAC_MODEL = "Qwen/Qwen2.5-1.5B-Instruct"     # Mac 上调试用
 QWEN_DESKTOP_MODEL = "Qwen/Qwen2.5-7B-Instruct"   # 台式机全量
 LLM_CHUNK_TOKENS = 1500          # 长文件按这个长度（token）切段，逐段打分再汇总
-LLM_MAX_CHUNKS = 4               # 每篇最多送几段（业绩新闻稿前几段信息最多）
+LLM_MAX_CHUNKS = 2               # 每篇最多送几段：新闻稿的标题、摘要、引语和指引基本在前 3,000 个 token，后面多是表格和非 GAAP 调节
 LLM_MAX_NEW_TOKENS = 96
 
 # ----------------------------------------------------------------------------
