@@ -11,7 +11,21 @@ SHARE=/Volumes/factor_share
 PKG=data/cache/pc_package/step4_package
 say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
-writable() { [ -d "$SHARE" ] && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
+writable() { mount | grep -q " on $SHARE (smbfs" && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
+SMB_URL="smb://<pc-address>/factor_share"
+
+# 等共享文件夹可写；断开时在日志里写一行「共享文件夹未挂载」（只写一次），提示用户在访达里 ⌘K 重连
+wait_share() {
+  local warned=0
+  until writable; do
+    if [ $warned -eq 0 ]; then
+      say "共享文件夹未挂载或不可写：请在访达里按 ⌘K 连接 $SMB_URL（不会自动挂载）"; warned=1
+    fi
+    sleep 180
+  done
+  [ $warned -eq 1 ] && say "共享文件夹已重新挂载"
+  return 0
+}
 
 if [ ! -f data/cache/pc_package/.copied ]; then
   say "等 8-K 下载完成"
@@ -21,17 +35,19 @@ if [ ! -f data/cache/pc_package/.copied ]; then
   .venv/bin/python -m text.build_docs || { say "解析失败"; exit 1; }
   say "打包"
   bash text/pc/make_package.sh || { say "打包失败"; exit 1; }
-  say "等共享文件夹 $SHARE 挂载并可写（每 3 分钟检查一次）"
-  until writable; do sleep 180; done
+  say "检查共享文件夹 $SHARE（每 3 分钟检查一次）"
+  wait_share
   say "拷贝到 $SHARE/step4_package"
   [ -e "$SHARE/step4_package" ] && mv "$SHARE/step4_package" "$SHARE/step4_package.old_$(date +%Y%m%d_%H%M%S)"
   rm -rf "$SHARE/step4_package.partial"
-  if cp -R "$PKG" "$SHARE/step4_package.partial" && mv "$SHARE/step4_package.partial" "$SHARE/step4_package"; then
+  if cp -R "$PKG" "$SHARE/step4_package.partial" && mv "$SHARE/step4_package.partial" "$SHARE/step4_package" \
+     && diff -q "$PKG/MANIFEST.txt" "$SHARE/step4_package/MANIFEST.txt" >/dev/null \
+     && [ "$(du -sk "$SHARE/step4_package/inputs" | cut -f1)" -gt 0 ]; then
     date '+%Y-%m-%d %H:%M:%S' > "$SHARE/step4_package/PACKAGE_READY.txt"
     touch data/cache/pc_package/.copied
     say "已拷贝，PC 上可以运行 step4_package\\run_on_pc.ps1"
   else
-    say "拷贝失败"; exit 1
+    say "拷贝失败（共享文件夹可能断开了）：请在访达里按 ⌘K 连接 $SMB_URL，然后重新运行 text/pc/mac_pipeline.sh"; exit 1
   fi
 fi
 
@@ -42,7 +58,11 @@ if [ ! -f data/cache/mac_qwen_sample.done ]; then
 fi
 
 say "等 PC 完成（$SHARE/results/DONE.json，每 5 分钟检查一次）"
+warned_done=0
 until [ -f "$SHARE/results/DONE.json" ]; do
+  if ! writable && [ $warned_done -eq 0 ]; then
+    say "共享文件夹未挂载或不可写：请在访达里按 ⌘K 连接 $SMB_URL（PC 结果要等重连后才能取回）"; warned_done=1
+  elif writable; then warned_done=0; fi
   if [ -f "$SHARE/results/FAILED.txt" ] && [ ! -f data/cache/pc_failed_seen ]; then
     say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")"; touch data/cache/pc_failed_seen
   fi

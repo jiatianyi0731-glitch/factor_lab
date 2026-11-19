@@ -13,14 +13,16 @@
 ## 怎么运行
 
 1. 确认显卡驱动 **≥ 570**（RTX 50 系列要 CUDA 12.8）。在 PowerShell 里运行 `nvidia-smi`，右上角能看到 Driver Version。
-2. 打开 PowerShell（**不需要**管理员），运行：
+2. **把电脑设成运行期间不睡眠**：设置 → 系统 → 电源 → 「屏幕和睡眠」里，「接通电源时，使计算机进入睡眠状态」选「从不」（跑完再改回来）。脚本自己也会在运行期间阻止系统睡眠，但手动设置更保险；合上笔记本盖子、手动点「睡眠」或者 Windows 更新重启都会打断它。
+3. 打开 PowerShell（**不需要**管理员）。Windows 默认不允许运行未签名的脚本，所以用 `-ExecutionPolicy Bypass` 只对这一次放行（不改系统设置），运行：
 
    ```powershell
-   cd C:\path\to\factor_share\step4_package     # 换成共享文件夹的实际路径
-   powershell -ExecutionPolicy Bypass -File .\run_on_pc.ps1
+   powershell -ExecutionPolicy Bypass -File C:\factor_share\step4_package\run_on_pc.ps1
    ```
 
-3. 窗口可以一直开着，脚本运行期间电脑不会自动睡眠。中途关掉、断电或者出错，都可以**重新运行同一条命令**：已经完成的阶段和已经打过分的公告会跳过。
+   如果共享文件夹在 PC 上不是 `C:\factor_share`，把路径换成它的实际位置（在资源管理器里右键这个文件夹 → 属性 → 「位置」）。
+
+4. 窗口可以一直开着。中途关掉、断电或者出错，都可以**重新运行同一条命令**：已经完成的阶段和已经打过分的公告会跳过。
 
 可选参数：`-WorkDir D:\factor_lab_pc`（C 盘空间不够时，换个盘放虚拟环境和模型，约 25 GB）；`-QwenBatch 8`（显存不够时调小，其实脚本遇到显存不足会自动减半）；`-HfEndpoint https://hf-mirror.com`（连不上 huggingface.co 时用镜像）。
 

@@ -1,8 +1,7 @@
 ﻿# 第 4 步：在 Windows PC（NVIDIA GPU）上给 8-K 打分。不需要管理员权限，可以中断后重新运行（已完成的跳过）。
 #
-#   用法（在 PowerShell 里）：
-#     cd <共享文件夹>\step4_package
-#     powershell -ExecutionPolicy Bypass -File .\run_on_pc.ps1
+#   用法（在 PowerShell 里，不需要管理员；共享文件夹不在 C:\factor_share 时换成实际路径）：
+#     powershell -ExecutionPolicy Bypass -File C:\factor_share\step4_package\run_on_pc.ps1
 #
 #   做的事情：
 #     1. nvidia-smi 检查 GPU 和驱动（CUDA 12.8 需要驱动 >= 570）
