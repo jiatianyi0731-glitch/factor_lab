@@ -24,7 +24,7 @@
 
 4. 窗口可以一直开着。中途关掉、断电或者出错，都可以**重新运行同一条命令**：已经完成的阶段和已经打过分的公告会跳过。
 
-可选参数：`-WorkDir D:\factor_lab_pc`（C 盘空间不够时，换个盘放虚拟环境和模型，约 25 GB）；`-QwenBatch 8`（显存不够时调小，其实脚本遇到显存不足会自动减半）；`-HfEndpoint https://hf-mirror.com`（连不上 huggingface.co 时用镜像）。
+可选参数：`-WorkDir D:\factor_lab_pc`（C 盘空间不够时，换个盘放虚拟环境和模型，约 25 GB）；`-QwenBatch 8 -QwenTokens 16384`（默认值；每批最多 8 段、16,384 token，7B 峰值约 9–11 GB。脚本给 PyTorch 设了 85% 的显存上限，超了会自动把这一批对半拆开，不会悄悄借用共享内存变慢）；`-HfEndpoint https://hf-mirror.com`（连不上 huggingface.co 时用镜像）。
 
 ## 脚本做什么
 
@@ -39,7 +39,7 @@
    | `qwen7b_v2_raw` | Qwen2.5-7B-Instruct，bitsandbytes 4-bit NF4，打分规则 qwen-v2，全部 23,817 份业绩公告的原文 | 约 4–6 小时 |
    | `qwen7b_v2_anon` | 同上，匿名化版 | 约 4–6 小时 |
 
-   已经有 `results\stage_*.done` 的阶段会直接跳过（FinBERT 两段第一次运行时已经完成）。Qwen 的用时按第一次运行（qwen-v1）实测的约 0.9 秒/份估计：v2 不再生成文字，只读概率，但提示词长一些。日志里每 200 份打印一次速度和预计剩余时间。旧版 qwen-v1 留下的部分结果在 `..._qwen-v1-nf4_...` 目录里，不会被用到。7B 用 4-bit 是因为 bf16 的权重约 15 GB，放不进 16 GB 显存。4-bit NF4 约占 5.5 GB，bitsandbytes 在 Windows 上有官方 wheel。量化方式写进了打分版本号（`qwen-v1-nf4`），不会和不量化的结果混在一起。
+   已经有 `results\stage_*.done` 的阶段会直接跳过（FinBERT 两段第一次运行时已经完成）。Qwen 的用时按第一次运行（qwen-v1）实测的约 0.9 秒/份估计：v2 不再生成文字，只读概率，但提示词长一些。日志里每 200 份打印一次速度、显存峰值和预计剩余时间；第一个 200 份里每一批都打印用时，正常时每批几秒。如果任务管理器里「共享 GPU 内存」一直在涨、每批要几十秒，就按 Ctrl+C，加 `-QwenTokens 8192 -QwenBatch 4` 重新运行。旧版 qwen-v1 留下的部分结果在 `..._qwen-v1-nf4_...` 目录里，不会被用到。7B 用 4-bit 是因为 bf16 的权重约 15 GB，放不进 16 GB 显存。4-bit NF4 约占 5.5 GB，bitsandbytes 在 Windows 上有官方 wheel。量化方式写进了打分版本号（`qwen-v2-nf4`），不会和不量化的结果混在一起。
 
 ## 结果和进度
 

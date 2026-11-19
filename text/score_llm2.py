@@ -38,7 +38,10 @@ v1 让模型直接写 −1 到 1 的数字，结果扎堆在几个整数附近�
   算期望值、熵和标签。
 
 * **按长度分批**：所有段按 token 长度从长到短排序，按 token 预算（``token_budget``）和
-  ``max_batch`` 凑批，减少 padding；CUDA 显存不足时把这一批对半拆开重试。每 ``docs_per_part``
+  ``max_batch`` 凑批，减少 padding；CUDA 显存不足时把这一批对半拆开重试。PC 上默认每批最多 8 段、
+  16,384 token（7B NF4 峰值约 9–11 GB）；第一次用 32 段 / 32,768 token 时峰值约 12–16 GB，超出显存后
+  Windows 驱动悄悄借用共享内存，速度慢了几十倍又不报错，所以现在给 PyTorch 设显存上限（默认 85%，
+  环境变量 ``QWEN_MEM_FRACTION``），超了就抛 OOM 触发拆批。每 ``docs_per_part``
   份公告写一个 parquet 分块，中断后重跑会跳过已经打过分的公告（断点续跑）。
 
 * 原文（raw）和匿名化（anon）两版用完全相同的提示词、切段和分批设置；量化方式写进版本号
@@ -56,6 +59,8 @@ Windows PC（RTX 5070 Ti 16 GB，7B 4-bit，全部业绩公告；由 text/pc/run
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import time
 
 import numpy as np
@@ -188,6 +193,12 @@ class QwenProbScorer(QwenScorer):
     def __init__(self, model_name: str, device: str | None = None, dtype: str = "auto",
                  quant: str = "none", max_batch: int = 16, token_budget: int = 16384):
         super().__init__(model_name, device, dtype, quant)
+        if self.device == "cuda":
+            # Windows 驱动显存不够时默认不报 OOM，而是悄悄借用共享内存（系统内存），速度慢几十倍。
+            # 给 PyTorch 设上限，超了就真的抛 OutOfMemoryError，触发下面的对半拆批。
+            frac = float(os.environ.get("QWEN_MEM_FRACTION", "0.85"))
+            self.torch.cuda.set_per_process_memory_fraction(frac)
+            self.mem_cap = frac * self.torch.cuda.get_device_properties(0).total_memory / 1e9
         self.steps = field_steps(self.tok)
         self.max_batch, self.token_budget = max_batch, token_budget
         self.pad_id = self.tok.pad_token_id if self.tok.pad_token_id is not None else self.tok.eos_token_id
@@ -258,7 +269,11 @@ class QwenProbScorer(QwenScorer):
             b, mb = self._forward_safe(seqs[h:])
             return a + b, np.concatenate([ma, mb])
 
-    def score_texts(self, texts: list[str]) -> list[dict]:
+    def peak_gb(self) -> float:
+        return self.torch.cuda.max_memory_allocated() / 1e9 if self.device == "cuda" else float("nan")
+
+    def score_texts(self, texts: list[str], log=None) -> list[dict]:
+        """``log`` 不为空时每一批打印用时和显存峰值（第一个分块用，方便尽早发现速度异常）。"""
         jobs = []  # (doc index, 段长 token 数, 输入 ids)
         for k, t in enumerate(texts):
             chunks = self.chunk(t)
@@ -266,8 +281,13 @@ class QwenProbScorer(QwenScorer):
                 n = len(self.tok(c, add_special_tokens=False)["input_ids"])
                 jobs.append((k, n, self.encode(c, j + 1, len(chunks))))
         res: list = [None] * len(jobs)
-        for b in make_batches([len(s) for _, _, s in jobs], self.max_batch, self.token_budget):
+        batches = make_batches([len(s) for _, _, s in jobs], self.max_batch, self.token_budget)
+        for bi, b in enumerate(batches):
+            t0 = time.time()
             pr, ms = self._forward_safe([jobs[i][2] for i in b])
+            if log:
+                log(f"    批 {bi + 1}/{len(batches)}：{len(b)} 段，最长 {len(jobs[b[0]][2])} token，"
+                    f"{time.time() - t0:.1f} 秒，显存峰值 {self.peak_gb():.1f} GB")
             for i, p, m in zip(b, pr, ms):
                 res[i] = (p, float(m))
         per_doc: dict[int, list] = {}
@@ -287,7 +307,7 @@ def prompt_version(quant: str = "none") -> str:
 
 
 def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dtype="auto",
-        max_batch: int = 16, token_budget: int = 16384, docs_per_part: int = 200,
+        max_batch: int = 8, token_budget: int = 16384, docs_per_part: int = 200,
         quant: str = "none", log=None) -> dict:
     from functools import partial
 
@@ -310,6 +330,10 @@ def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dty
     texts_raw = [doc_text(b, e) for b, e in zip(docs["body_text"], docs["ex99_text"])]
     for v in variants:
         store = ScoreStore(model_name, scorer.revision, prompt_version(scorer.quant), v, meta=meta)
+        if not store.parts():  # 还没有任何结果：meta.json 换成这次的设置（之前中断的运行可能用了别的分批参数）
+            mp = store.dir / "meta.json"
+            info = {**json.loads(mp.read_text()), **meta}
+            mp.write_text(json.dumps(info, indent=2, ensure_ascii=False, default=str))
         stores[v] = store
         texts = texts_raw if v == "raw" else anonymize_docs(docs, texts_raw)
         done = store.done_ids()
@@ -320,7 +344,7 @@ def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dty
         t0, ntok = time.time(), 0
         for s in range(0, len(todo), docs_per_part):
             idx = todo[s:s + docs_per_part]
-            df = pd.DataFrame(scorer.score_texts([texts[i] for i in idx]))
+            df = pd.DataFrame(scorer.score_texts([texts[i] for i in idx], log if s == 0 else None))
             df.insert(0, "accession", docs["accession"].iloc[idx].to_numpy())
             store.append(df)
             ntok += int(df["n_tokens"].sum())
@@ -328,7 +352,7 @@ def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dty
             done_n = s + len(idx)
             eta = el / done_n * (len(todo) - done_n) / 3600
             log(f"  {v}: {done_n:,}/{len(todo):,} 份，{el / done_n:.2f} 秒/份，"
-                f"{ntok / el:,.0f} 正文 token/秒，预计还要 {eta:.1f} 小时")
+                f"{ntok / el:,.0f} 正文 token/秒，显存峰值 {scorer.peak_gb():.1f} GB，预计还要 {eta:.1f} 小时")
     return stores
 
 
@@ -339,7 +363,7 @@ def main(argv=None):
     ap.add_argument("--model", default=tcfg.QWEN_MAC_MODEL)
     ap.add_argument("--device", default=None)
     ap.add_argument("--dtype", default="auto")
-    ap.add_argument("--batch-size", type=int, default=16, help="每批最多几段")
+    ap.add_argument("--batch-size", type=int, default=8, help="每批最多几段")
     ap.add_argument("--token-budget", type=int, default=16384, help="每批 条数 × 最长长度 的上限")
     ap.add_argument("--docs-per-part", type=int, default=200, help="每写一个分块的公告数（断点粒度）")
     ap.add_argument("--earnings-only", action="store_true")

@@ -15,8 +15,8 @@
 param(
     [string]$Share = (Split-Path -Parent $PSScriptRoot),          # 默认：这个包所在的共享文件夹
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA "factor_lab_pc"),  # 本机工作目录：代码、虚拟环境、模型缓存（约 25 GB）
-    [int]$QwenBatch = 32,                                       # 每批最多几段
-    [int]$QwenTokens = 32768,                                   # 每批 条数 × 最长长度 的上限（显存不足会自动对半拆）
+    [int]$QwenBatch = 8,                                        # 每批最多几段
+    [int]$QwenTokens = 16384,                                   # 每批 条数 × 最长长度 的上限（7B 峰值约 9–11 GB；显存不足会自动对半拆）
     [int]$FinbertBatch = 256,
     [string]$HfEndpoint = "",                                   # 例如 https://hf-mirror.com（连不上 huggingface.co 时）
     [switch]$NoPause
