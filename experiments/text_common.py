@@ -1,0 +1,55 @@
+"""第 4 步实验脚本的公共函数。"""
+from __future__ import annotations
+
+import pandas as pd
+
+import config
+from text import config as tcfg
+from text.store import list_versions, load_version
+
+FIG_DIR = config.FIGURES_DIR
+RES_DIR = config.RESULTS_DIR
+
+
+def filings() -> pd.DataFrame:
+    return pd.read_parquet(tcfg.FILINGS_TABLE)
+
+
+def find_version(model: str, variant: str = "raw", prompt_prefix: str | None = None) -> str | None:
+    """某个模型 / 变体最新建的打分版本目录名（没有则 None）。"""
+    v = list_versions()
+    if v.empty:
+        return None
+    v = v[(v["model"] == model) & (v["variant"] == variant) & (v["n"] > 0)]
+    if prompt_prefix:
+        v = v[v["prompt_version"].str.startswith(prompt_prefix)]
+    return v.sort_values("created")["dir"].iloc[-1] if len(v) else None
+
+
+def scores(dirname: str) -> pd.DataFrame:
+    return load_version(dirname)
+
+
+def llm_versions() -> list[tuple[str, str, str | None]]:
+    """所有 Qwen 打分版本：[(模型, raw 目录, anon 目录或 None)]。"""
+    v = list_versions()
+    if v.empty:
+        return []
+    out = []
+    for m in sorted(v.loc[v["model"].str.startswith("Qwen/"), "model"].unique()):
+        out.append((m, find_version(m, "raw"), find_version(m, "anon")))
+    return [o for o in out if o[1]]
+
+
+def dev_only(df: pd.DataFrame, col: str = "available_date") -> pd.DataFrame:
+    """只保留保留集之前（开发期）的公告。"""
+    return df[(df[col] < config.HOLDOUT_START) & (df[col] >= pd.Timestamp(tcfg.EDGAR_START))]
+
+
+def cutoff_label(dates: pd.Series, model: str, which: str = "cutoff_max") -> pd.Series:
+    c = tcfg.MODEL_CUTOFFS[model][which]
+    return pd.Series(["截止前" if d < c else "截止后" for d in dates], index=dates.index)
+
+
+def pct(v, d=2):
+    return "" if pd.isna(v) else f"{100 * v:.{d}f}%"

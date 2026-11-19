@@ -11,12 +11,12 @@
 接收就是当天，16:00 以后接收就是下一个交易日。它只用于事件研究，看市场在
 我们能交易之前已经反应了多少，不能用于交易。
 
-**时区**：submissions 接口的 ``acceptanceDateTime`` 形如 ``2023-08-03T18:04:43.000Z``，
-带 ``Z`` 但实际上是美东墙上时间（索引页 ``Accepted`` 字段显示同一个数，而且 17:30
-以后接收的公告 filingDate 是下一个工作日，只有按美东时间解读才对得上；
-:func:`check_acceptance_timezone` 在真实数据上检查这一点）。所以默认把它当作
-美东本地时间解析，再用 ``zoneinfo`` 处理夏令时；如果传入的是真正带时区的时间戳
-（例如 UTC），会先换算成美东时间再取日期。
+**时区**：submissions 接口的 ``acceptanceDateTime`` 形如 ``2026-11-09T21:30:40.000Z``，
+是 **UTC**。同一份公告的索引页写的是 ``Accepted: 2026-11-09 16:30:40``（美东墙上时间，
+11 月是 EST = UTC−5）；7 月的公告则差 4 小时（EDT）。所以字符串带 ``Z`` 时按 UTC 解析，
+再用 ``zoneinfo`` 换算成美东时间（自动处理夏令时），然后才取日期和时刻。不带时区的
+时间（例如索引页的 ``Accepted``）当作美东墙上时间。:func:`check_acceptance_timezone`
+在全部公告上检查这一解读（EDGAR 17:30 以后接收的公告 filingDate 记为下一个工作日）。
 """
 from __future__ import annotations
 
@@ -26,22 +26,27 @@ import pandas as pd
 from text import config as tcfg
 
 
-def parse_acceptance(values, assume_eastern: bool = True) -> pd.Series:
+def parse_acceptance(values) -> pd.Series:
     """把接收时间解析成带时区的美东时间（``America/New_York``）。
 
-    * 字符串（SEC 原样，如 ``2023-08-03T18:04:43.000Z``）：``assume_eastern=True`` 时
-      去掉 ``Z`` 按美东墙上时间解析；``False`` 时按字面的 UTC 解析再换算。
+    * 字符串以 ``Z`` 或 ``+00:00`` 这类时区结尾（SEC submissions 的写法）：按字面时区解析，
+      再换算成美东时间；
+    * 不带时区的字符串或 Timestamp（如索引页的 ``Accepted``）：当作美东墙上时间；
     * 带时区的 Timestamp：直接换算成美东时间。
-    * 不带时区的 Timestamp：当作美东墙上时间。
+
+    夏令时切换那一小时里不存在 / 有歧义的美东墙上时间，按标准时间处理并向后推。
     """
     s = pd.Series(values)
     if s.dtype == object or pd.api.types.is_string_dtype(s):
         s = s.astype("string")
-        if assume_eastern:
-            naive = pd.to_datetime(s.str.replace(r"(\.\d+)?Z$", "", regex=True), errors="coerce")
-            # ambiguous/nonexistent：夏令时切换那一小时的时间，按“标准时间”处理并向后推
-            return naive.dt.tz_localize(tcfg.EASTERN, ambiguous=False, nonexistent="shift_forward")
-        return pd.to_datetime(s, utc=True, errors="coerce").dt.tz_convert(tcfg.EASTERN)
+        aware = s.str.contains(r"(?:Z|[+-]\d{2}:?\d{2})$", regex=True).fillna(False)
+        out = pd.Series(pd.NaT, index=s.index, dtype=f"datetime64[ns, {tcfg.EASTERN}]")
+        if aware.any():
+            out[aware] = pd.to_datetime(s[aware], utc=True, errors="coerce").dt.tz_convert(tcfg.EASTERN)
+        if (~aware).any():
+            naive = pd.to_datetime(s[~aware], errors="coerce")
+            out[~aware] = naive.dt.tz_localize(tcfg.EASTERN, ambiguous=False, nonexistent="shift_forward")
+        return out
     s = pd.to_datetime(s)
     if s.dt.tz is None:
         return s.dt.tz_localize(tcfg.EASTERN, ambiguous=False, nonexistent="shift_forward")
@@ -106,17 +111,20 @@ def align_filings(filings: pd.DataFrame, calendar: pd.DatetimeIndex | None = Non
 def check_acceptance_timezone(filings: pd.DataFrame) -> dict:
     """在真实数据上检查 acceptanceDateTime 的时区解读。
 
-    EDGAR 17:30（美东）以后接收的公告，filingDate 记为下一个工作日。按美东墙上时间
-    解读时，「接收日期 == filingDate」的比例应该在 17:30 之前接近 100%、之后接近 0；
-    如果其实是 UTC，这个分界会出现在 21:30/22:30 附近。
+    EDGAR 17:30（美东）以后接收的公告，filingDate 记为下一个工作日。按「Z = UTC，换算成
+    美东」解读时，「美东接收日期 == filingDate」的比例应该在 17:30 之前接近 100%、之后接近 0。
+    同时给出把它误当作美东墙上时间时的同一比例，作为对照。
     """
     acc = parse_acceptance(filings["acceptance_raw"].to_numpy())
+    wrong = parse_acceptance(filings["acceptance_raw"].str.replace(r"(\.\d+)?Z$", "", regex=True).to_numpy())
     fd = pd.to_datetime(filings["filing_date"]).to_numpy("datetime64[ns]")
-    same = _local_date(acc) == fd
-    mins = (acc.dt.hour * 60 + acc.dt.minute).to_numpy()
-    early = mins < 17 * 60 + 30
-    late = (mins >= 17 * 60 + 30) & (mins < 22 * 60)
-    return {"n": int(len(acc)),
-            "same_day_before_1730": float(same[early].mean()) if early.any() else np.nan,
-            "same_day_1730_2200": float(same[late].mean()) if late.any() else np.nan,
-            "n_1730_2200": int(late.sum())}
+    out = {"n": int(len(acc))}
+    for tag, a in (("utc", acc), ("if_eastern", wrong)):
+        same = _local_date(a) == fd
+        mins = (a.dt.hour * 60 + a.dt.minute).to_numpy()
+        early = mins < 17 * 60 + 30
+        late = mins >= 17 * 60 + 30
+        out[f"{tag}_same_day_before_1730"] = float(same[early].mean()) if early.any() else np.nan
+        out[f"{tag}_same_day_after_1730"] = float(same[late].mean()) if late.any() else np.nan
+        out[f"{tag}_n_after_1730"] = int(late.sum())
+    return out

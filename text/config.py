@@ -24,7 +24,7 @@ UA_FILE = TEXT_DIR / "sec_ua.local"
 FILINGS_TABLE = EDGAR_CACHE / "filings_8k.parquet"   # 8-K 元数据 + 下载状态
 DOCS_TABLE = EDGAR_CACHE / "docs_8k.parquet"          # 解析后的正文和 EX-99.1
 
-# 美东时间：acceptanceDateTime 是美东墙上时间（见 align.py 的说明）
+# acceptanceDateTime 是 UTC（带 Z），换算成美东时间后再取日期（见 align.py 的说明）
 EASTERN = "America/New_York"
 MARKET_CLOSE = "16:00"
 
