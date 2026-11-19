@@ -50,21 +50,35 @@ def benchmark_returns(series: pd.Series, rebal_dates) -> pd.Series:
     return (s / s.shift(1) - 1.0).iloc[1:]
 
 
+def _tie_keys(shape, seed: int = config.SEED) -> np.ndarray:
+    """Seeded random keys used to break ties between equal predictions.
+
+    Without this, ties (e.g. a shallow LightGBM has only a few dozen distinct
+    outputs per date) would be broken by column order, i.e. alphabetically.
+    """
+    return np.random.default_rng(seed).random(shape)
+
+
+def _rank_order(pred_row: np.ndarray, key_row: np.ndarray) -> np.ndarray:
+    """Indices of the non-NaN predictions, best first; ties broken by ``key_row``."""
+    valid = np.flatnonzero(~np.isnan(pred_row))
+    return valid[np.lexsort((key_row[valid], -pred_row[valid]))]
+
+
 def _select(pred_row: np.ndarray, held: np.ndarray, top_frac: float,
-            buffer_frac: float | None) -> np.ndarray:
+            buffer_frac: float | None, key_row: np.ndarray) -> np.ndarray:
     """Boolean selection vector for one rebalance date."""
-    valid = ~np.isnan(pred_row)
-    n_valid = int(valid.sum())
-    sel = np.zeros_like(valid)
+    order = _rank_order(pred_row, key_row)
+    n_valid = len(order)
+    sel = np.zeros(len(pred_row), dtype=bool)
     if n_valid == 0:
         return sel
     n_top = max(1, int(round(top_frac * n_valid)))
-    order = np.argsort(-np.where(valid, pred_row, -np.inf), kind="stable")[:n_valid]  # best first
     if buffer_frac is None:
         sel[order[:n_top]] = True
         return sel
     n_buf = max(n_top, int(round(buffer_frac * n_valid)))
-    in_buffer = np.zeros_like(valid)
+    in_buffer = np.zeros(len(pred_row), dtype=bool)
     in_buffer[order[:n_buf]] = True
     keep = held & in_buffer
     sel |= keep
@@ -87,12 +101,13 @@ def backtest_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     pred = pred.reindex(index=rebal, columns=adj.columns)
     R = period_returns(adj, rebal).to_numpy()
     P = pred.to_numpy(dtype=float)
+    keys = _tie_keys(P.shape)
     n = adj.shape[1]
     w = np.zeros(n)
     out_net, out_gross, out_to, out_n = [], [], [], []
     for k in range(len(rebal) - 1):
         if k % every == 0:
-            sel = _select(P[k], w > 0, top_frac, buffer_frac)
+            sel = _select(P[k], w > 0, top_frac, buffer_frac, keys[k])
             target = sel / max(sel.sum(), 1)
         else:
             target = w
@@ -116,12 +131,16 @@ def long_short_returns(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     rebal = pd.DatetimeIndex(rebal_dates)
     pred = pred.reindex(index=rebal, columns=adj.columns)
     R = period_returns(adj, rebal)
-    p = pred.iloc[:-1]
-    k = (frac * p.notna().sum(axis=1)).round().clip(lower=1)
-    top = p.rank(axis=1, ascending=False, method="first").le(k, axis=0)
-    bot = p.rank(axis=1, ascending=True, method="first").le(k, axis=0)
-    Rf = R.fillna(0.0)
-    ls = (Rf.where(top).mean(axis=1) - Rf.where(bot).mean(axis=1)).to_numpy()
+    P = pred.iloc[:-1].to_numpy(dtype=float)
+    Rf = R.fillna(0.0).to_numpy()
+    keys = _tie_keys(P.shape)
+    ls = np.full(len(P), np.nan)
+    for i in range(len(P)):
+        order = _rank_order(P[i], keys[i])
+        if len(order) == 0:
+            continue
+        k = max(1, int(round(frac * len(order))))
+        ls[i] = Rf[i, order[:k]].mean() - Rf[i, order[-k:]].mean()
     return pd.Series(ls, index=rebal[1:], name="long_short")
 
 

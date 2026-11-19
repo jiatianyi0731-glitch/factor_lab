@@ -113,3 +113,14 @@ def test_perf_stats():
     assert np.isclose(s["sharpe"], r.mean() / r.std() * np.sqrt(52))
     assert s["max_drawdown"] <= 0
     assert np.isclose(max_drawdown(pd.Series([0.1, -0.5])), -0.5)
+
+
+def test_ties_are_not_broken_alphabetically():
+    from backtest import _rank_order, _tie_keys
+    pred = np.zeros(100)
+    order = _rank_order(pred, _tie_keys((1, 100))[0])
+    assert sorted(order) == list(range(100))
+    assert set(order[:10]) != set(range(10))
+    # real differences still dominate the tie-break key
+    pred[7] = 1.0
+    assert _rank_order(pred, _tie_keys((1, 100))[0])[0] == 7
