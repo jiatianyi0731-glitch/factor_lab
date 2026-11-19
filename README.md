@@ -227,3 +227,5 @@ tests/               pytest：拆股、未来数据（每个特征）、标签�
 tools/               setup_env.sh（建环境、处理 libomp）、check_env.py
 vol/ regime/ text/   第 2–5 步
 ```
+
+第 3 步（HMM 市场状态识别）的结果和说明见 [regime/README.md](regime/README.md)。
