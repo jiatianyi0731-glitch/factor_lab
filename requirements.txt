@@ -1,0 +1,12 @@
+pandas
+numpy
+pyarrow
+scikit-learn
+lightgbm
+matplotlib
+pytest
+yfinance
+requests
+lxml
+# 第 3 步: hmmlearn
+# 第 4-5 步: torch transformers

@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.ipynb_checkpoints/
+.DS_Store
+data/cache/*
+!data/cache/.gitkeep
+
+# generated predictions (large; regenerate with experiments/run_all.py)
+experiments/results/preds/
