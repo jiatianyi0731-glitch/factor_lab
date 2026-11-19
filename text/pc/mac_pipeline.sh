@@ -1,8 +1,10 @@
 #!/bin/bash
 # Mac 端后台流程（Mac → PC → Mac）：
 #   等 8-K 全部下载完 → 解析 → 打包 → 等 /Volumes/factor_share 挂载且可写后拷过去
-#   → Mac 上跑 Qwen 1.5B 小样本（调试用）→ 等 PC 写 results/DONE.json → 把打分结果拷回 data/cache/text_scores/
+#   → Mac 上跑 Qwen 1.5B 小样本（qwen-v2，调试用）→ 等 PC 写 results/DONE_v2.json
+#   → 把打分结果拷回 data/cache/text_scores/
 #   nohup bash text/pc/mac_pipeline.sh > data/cache/mac_pipeline.log 2>&1 &
+#   只重新打包并拷贝（代码改了，正文不用重新解析）：先删 data/cache/pc_package/.copied，再加 REPACK=1 运行
 # 不会自己挂载共享文件夹（要输 PC 的密码，留给用户）。
 set -uo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,6 +15,7 @@ say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
 writable() { mount | grep -q " on $SHARE (smbfs" && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
 SMB_URL="smb://<pc-address>/factor_share"
+DONE_NAME=DONE_v2.json                       # qwen-v2 的完成标记（v1 的 DONE.json 不再等）
 
 # 等共享文件夹可写；断开时在日志里写一行「共享文件夹未挂载」（只写一次），提示用户在访达里 ⌘K 重连
 wait_share() {
@@ -28,17 +31,21 @@ wait_share() {
 }
 
 if [ ! -f data/cache/pc_package/.copied ]; then
-  say "等 8-K 下载完成"
-  until grep -q "完成：" data/cache/edgar/download_stdout.log; do sleep 60; done
-  grep "完成：" data/cache/edgar/download_stdout.log | tail -1
-  say "解析正文"
-  .venv/bin/python -m text.build_docs || { say "解析失败"; exit 1; }
+  if [ -z "${REPACK:-}" ]; then
+    say "等 8-K 下载完成"
+    until grep -q "完成：" data/cache/edgar/download_stdout.log; do sleep 60; done
+    grep "完成：" data/cache/edgar/download_stdout.log | tail -1
+    say "解析正文"
+    .venv/bin/python -m text.build_docs || { say "解析失败"; exit 1; }
+  fi
   say "打包"
   bash text/pc/make_package.sh || { say "打包失败"; exit 1; }
   say "检查共享文件夹 $SHARE（每 3 分钟检查一次）"
   wait_share
   say "拷贝到 $SHARE/step4_package"
-  [ -e "$SHARE/step4_package" ] && mv "$SHARE/step4_package" "$SHARE/step4_package.old_$(date +%Y%m%d_%H%M%S)"
+  if [ -e "$SHARE/step4_package" ] && ! mv "$SHARE/step4_package" "$SHARE/step4_package.old_$(date +%Y%m%d_%H%M%S)"; then
+    say "拷贝失败：旧的 step4_package 改不了名（PC 上可能还开着里面的文件），请先关掉 PC 上的 PowerShell 窗口"; exit 1
+  fi
   rm -rf "$SHARE/step4_package.partial"
   if cp -R "$PKG" "$SHARE/step4_package.partial" && mv "$SHARE/step4_package.partial" "$SHARE/step4_package" \
      && diff -q "$PKG/MANIFEST.txt" "$SHARE/step4_package/MANIFEST.txt" >/dev/null \
@@ -51,24 +58,24 @@ if [ ! -f data/cache/pc_package/.copied ]; then
   fi
 fi
 
-if [ ! -f data/cache/mac_qwen_sample.done ]; then
-  say "Mac：Qwen 1.5B 小样本（60 份，原文 + 匿名）"
-  .venv/bin/python -m text.score_llm --model Qwen/Qwen2.5-1.5B-Instruct --sample 60 --variants raw anon 2>&1 \
-    | grep -v -i "warn\|Loading weights\|Redirects" && touch data/cache/mac_qwen_sample.done
+if [ ! -f data/cache/mac_qwen2_sample.done ]; then
+  say "Mac：Qwen 1.5B 小样本（qwen-v2，60 份，原文 + 匿名）"
+  .venv/bin/python -m text.score_llm2 --sample 60 --variants raw anon --batch-size 4 --token-budget 8192 \
+    --docs-per-part 20 2>&1 | grep -v -i "warn\|Loading weights\|Redirects" && touch data/cache/mac_qwen2_sample.done
 fi
 
-say "等 PC 完成（$SHARE/results/DONE.json，每 5 分钟检查一次）"
+say "等 PC 完成（$SHARE/results/$DONE_NAME，每 5 分钟检查一次）"
 warned_done=0
-until [ -f "$SHARE/results/DONE.json" ]; do
+until [ -f "$SHARE/results/$DONE_NAME" ]; do
   if ! writable && [ $warned_done -eq 0 ]; then
     say "共享文件夹未挂载或不可写：请在访达里按 ⌘K 连接 $SMB_URL（PC 结果要等重连后才能取回）"; warned_done=1
   elif writable; then warned_done=0; fi
-  if [ -f "$SHARE/results/FAILED.txt" ] && [ ! -f data/cache/pc_failed_seen ]; then
-    say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")"; touch data/cache/pc_failed_seen
+  if [ -f "$SHARE/results/FAILED.txt" ] && [ ! -f data/cache/pc_failed_seen_v2 ]; then
+    say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")"; touch data/cache/pc_failed_seen_v2
   fi
   sleep 300
 done
 say "取回打分结果"
 mkdir -p data/cache/text_scores
-rsync -a "$SHARE/results/text_scores/" data/cache/text_scores/ && cp "$SHARE/results/DONE.json" data/cache/pc_results_DONE.json \
-  && touch data/cache/pc_results_imported.done && say "结果已取回到 data/cache/text_scores/"
+rsync -a "$SHARE/results/text_scores/" data/cache/text_scores/ && cp "$SHARE/results/$DONE_NAME" "data/cache/pc_results_$DONE_NAME" \
+  && touch data/cache/pc_results_v2_imported.done && say "结果已取回到 data/cache/text_scores/"

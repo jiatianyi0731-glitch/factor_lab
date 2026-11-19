@@ -6,14 +6,17 @@
 #   做的事情：
 #     1. nvidia-smi 检查 GPU 和驱动（CUDA 12.8 需要驱动 >= 570）
 #     2. 用 uv（装在用户目录）装 Python 3.11 和 CUDA 12.8 版 torch，在本机建虚拟环境
-#     3. FinBERT 给全部 8-K 打分；FinBERT 匿名化版（业绩公告，作对照）
-#     4. Qwen2.5-7B-Instruct（bitsandbytes 4-bit NF4）给全部业绩公告打分：先原文，再匿名化
+#     3. FinBERT 给全部 8-K 打分；FinBERT 匿名化版（业绩公告，作对照）。已经完成的（有 stage_*.done）跳过
+#     4. Qwen2.5-7B-Instruct（bitsandbytes 4-bit NF4），打分规则 qwen-v2（text/score_llm2.py：
+#        7 档概率期望值 + 单 token 字段），给全部业绩公告打分：先原文，再匿名化
 #     5. 结果写到 <共享文件夹>\results\text_scores\，日志写到 <共享文件夹>\logs\，
-#        全部完成后写 <共享文件夹>\results\DONE.json
+#        全部完成后写 <共享文件夹>\results\DONE_v2.json
+#   旧版（qwen-v1）留下的部分结果在另一个目录（..._qwen-v1-nf4_...），不会被用到。
 param(
     [string]$Share = (Split-Path -Parent $PSScriptRoot),          # 默认：这个包所在的共享文件夹
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA "factor_lab_pc"),  # 本机工作目录：代码、虚拟环境、模型缓存（约 25 GB）
-    [int]$QwenBatch = 16,
+    [int]$QwenBatch = 32,                                       # 每批最多几段
+    [int]$QwenTokens = 32768,                                   # 每批 条数 × 最长长度 的上限（显存不足会自动对半拆）
     [int]$FinbertBatch = 256,
     [string]$HfEndpoint = "",                                   # 例如 https://hf-mirror.com（连不上 huggingface.co 时）
     [switch]$NoPause
@@ -169,12 +172,12 @@ try {
            args = @("-m", "text.score_finbert", "--device", "cuda", "--batch-size", "$FinbertBatch") },
         @{ name = "finbert_anon_earn"; desc = "FinBERT 匿名化：业绩公告（T4 对照）";
            args = @("-m", "text.score_finbert", "--device", "cuda", "--batch-size", "$FinbertBatch", "--earnings-only", "--variant", "anon") },
-        @{ name = "qwen7b_raw";        desc = "Qwen2.5-7B（4-bit）：业绩公告原文（首次运行要下载约 15 GB 权重）";
-           args = @("-m", "text.score_llm", "--model", "Qwen/Qwen2.5-7B-Instruct", "--device", "cuda", "--quant", "nf4",
-                    "--batch-size", "$QwenBatch", "--earnings-only", "--variants", "raw") },
-        @{ name = "qwen7b_anon";       desc = "Qwen2.5-7B（4-bit）：业绩公告匿名化";
-           args = @("-m", "text.score_llm", "--model", "Qwen/Qwen2.5-7B-Instruct", "--device", "cuda", "--quant", "nf4",
-                    "--batch-size", "$QwenBatch", "--earnings-only", "--variants", "anon") }
+        @{ name = "qwen7b_v2_raw";     desc = "Qwen2.5-7B（4-bit，qwen-v2）：业绩公告原文（首次运行要下载约 15 GB 权重）";
+           args = @("-m", "text.score_llm2", "--model", "Qwen/Qwen2.5-7B-Instruct", "--device", "cuda", "--quant", "nf4",
+                    "--batch-size", "$QwenBatch", "--token-budget", "$QwenTokens", "--earnings-only", "--variants", "raw") },
+        @{ name = "qwen7b_v2_anon";    desc = "Qwen2.5-7B（4-bit，qwen-v2）：业绩公告匿名化";
+           args = @("-m", "text.score_llm2", "--model", "Qwen/Qwen2.5-7B-Instruct", "--device", "cuda", "--quant", "nf4",
+                    "--batch-size", "$QwenBatch", "--token-budget", "$QwenTokens", "--earnings-only", "--variants", "anon") }
     )
     foreach ($s in $stages) {
         $mark = Join-Path $Results ("stage_" + $s.name + ".done")
@@ -187,7 +190,7 @@ try {
     }
 
     # ------------------------------------------------------------------ 5. 完成标记
-    if ((Run $Py @("-m", "text.pc.write_done", (Join-Path $Results "DONE.json"))) -ne 0) { Fail "写 DONE.json 失败" }
+    if ((Run $Py @("-m", "text.pc.write_done", (Join-Path $Results "DONE_v2.json"))) -ne 0) { Fail "写 DONE_v2.json 失败" }
     Status "全部完成。结果在 $Results，Mac 会自动取回。"
 }
 catch {

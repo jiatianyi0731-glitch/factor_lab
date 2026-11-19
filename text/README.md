@@ -10,7 +10,8 @@
 .venv/bin/python -m text.download_8k                 # T1：列公告 + 下载（要联网，约 8 小时，可中断再运行）
 .venv/bin/python -m text.build_docs                  # 解析成正文表（离线）
 # T3 打分在 Windows PC 上跑，见文末「打分在 Windows PC 上跑」（Mac 上只跑 Qwen 1.5B 的 60 份小样本）
-.venv/bin/python -m text.score_llm --sample 60 --variants raw anon   # Qwen 1.5B 小样本（Mac，调试用）
+.venv/bin/python -m text.score_llm2 --sample 60 --variants raw anon --batch-size 4 --token-budget 8192   # Qwen 1.5B 小样本（qwen-v2，Mac）
+.venv/bin/python -m experiments.text_qwen2_check   # 小样本自检：概率归一、valid_mass、分数分布（不看收益）
 .venv/bin/python -m pytest tests/test_text_*.py      # 第 4 步的测试
 .venv/bin/python -m experiments.text_run_all         # T2/T4/T5/T6 的全部结果表，只读缓存
 ```
@@ -50,11 +51,41 @@ bulk_download(c, f, doc_types=(), workers=4)                   # 批量
 
 <!-- T2 -->
 
-## T3 打分（`score_finbert.py`、`score_llm.py`、`store.py`）
+## T3 打分（`score_finbert.py`、`score_llm2.py`、`store.py`）
 
 **模型 A：FinBERT**（`ProsusAI/finbert`，修订号 `0bc2ac10dd`）。送进模型的文本是 EX-99.1 在前、8-K Item 部分在后，按句切分（会把被硬换行切开的行接回去），去掉不到 5 个词的句子、数字占比超过 40% 的句子和法律套话（前瞻性声明、"shall not be deemed filed"、"incorporated by reference" 等，每份新闻稿都有，只会稀释情绪）。每篇最多 200 句，每句最多 128 个 token。整篇分数 = 正面概率均值 − 负面概率均值。Mac 上用 MPS + fp16：和 CPU fp32 相比，概率最大差 0.0035、平均差 0.0003，速度约每秒 400 句（CPU 每秒 37 句），一篇业绩新闻稿约 0.35 秒。
 
-**模型 B：Qwen 指令模型**。贪心解码（`do_sample=False`，等价于 temperature 0），系统提示和用户提示的全文见 `score_llm.py`（版本 `qwen-v1`）。要求只输出 JSON：`sentiment`（−1 到 1）、`guidance`（raised / lowered / maintained / not_mentioned，比文档的三类多了「维持」，因为重申指引很常见）、`event_type`（earnings、guidance、management_change、merger_acquisition、financing、dividend_buyback、legal_regulatory、restructuring、shareholder_vote、other）。长文件按 1,500 个 token 切段，最多 2 段（见文末），逐段打分后汇总：情绪按段长加权平均；只要有一段说上调（且没有一段说下调）就算上调，下调同理；事件类型取第一段的。回复先按 JSON 解析，失败时用正则逐个字段提取，`parse_ok_frac` 记录每篇有多少段解析成功。
+**模型 B：Qwen 指令模型，第 2 版 `qwen-v2`（`score_llm2.py`，T4–T6 用这一版）**。v1 让模型直接写 −1 到 1 的数字，分数扎堆在几个整数附近，还要生成几十个 token。v2 在任何 v2 打分之前定下了下面的设计，之后不根据收益结果改：
+
+- **每个字段只答一个 token，读下一个 token 的概率**。助手回答的格式固定，代码逐个字段喂进去，每个字段的位置上只在允许的标签之间做 softmax，所以不存在解析失败。之后按概率最大的标签接着问下一个字段，相当于受约束的贪心解码（temperature 0）。先问事实，最后问语气和整体判断：
+
+  | 字段 | 允许的标签 | 保存的量 |
+  |---|---|---|
+  | `revenue` | up / down / flat / none | 4 个概率、标签、`revenue_score` = P(up) − P(down) |
+  | `profit`（净利润或 EPS） | up / down / flat / none | 同上，`profit_score` |
+  | `expectations`（是否说了超出 / 低于 / 符合预期、市场共识或公司之前的指引） | beat / miss / inline / none | 4 个概率、标签、`expectations_score` = P(beat) − P(miss) |
+  | `guidance` | raised / lowered / maintained / none | 4 个概率、标签、`guidance_score` = P(raised) − P(lowered) |
+  | `one_off`（重大一次性项目：减值、重组费用、诉讼和解、出售损益、一次性税项） | yes / no / none（none 同 no） | `one_off_p_yes`、标签 |
+  | `outlook`（管理层对后市的语气） | 1–7（1 = 很悲观，4 = 中性或没说，7 = 很乐观） | 7 档概率、期望值、`outlook_score` = (E − 4) / 3、归一化熵 |
+  | `tone`（整体对股东是好是坏） | 1–7（1 = 很负面，4 = 中性或纯行政事项，7 = 很正面） | 同上；**`sentiment` = `tone_score`** 是整篇的主分数 |
+
+  对应 −3 到 +3 的 7 档，期望值缩放到 [−1, 1]；归一化熵 = H / ln 7，0 = 完全确定，1 = 均匀分布，用作不确定度。`valid_mass` 记录模型在整张词表上分给允许标签的概率（各字段取最小值），用来检查模型是不是真的在按格式回答。指引没有分幅度档位：那需要多一个字段，而且新闻稿里很少直接写幅度。v1 的事件类型去掉了，因为 Qwen 只给业绩公告打分，事件类型几乎都是 earnings。
+- **一次 prefill + 7 个很短的增量步**：整段提示词只做一次前向，之后每个字段只喂 1 个标签 token 和 3–4 个字段名 token，复用 KV cache，只算最后一个位置的 logits（`logits_to_keep=1`）。耗时几乎全在 prefill 上，比 v1 生成 JSON 少了几十次解码。测试 `test_forward_batch_matches_unbatched` 用一个很小的随机 Qwen2 检查：左侧 padding 的一批和逐条单独算，结果一致。
+- **切段**和 v1 一样：每段 1,500 个 token，最多 2 段，每段单独问；整篇的各字段概率 = 各段概率按段长加权平均。
+- **按长度分批**：所有段按 token 长度从长到短排序，按 `--batch-size`（每批最多几段）和 `--token-budget`（条数 × 最长长度的上限）凑批，减少 padding；CUDA 显存不足时对半拆开重试。每 200 份公告写一个分块，中断后重跑会从断点接着跑。
+- 原文和匿名化两版的提示词、切段、分批设置完全一样；版本号 `qwen-v2`，PC 上量化后是 `qwen-v2-nf4`；提示词全文、字段定义、标签 token id 和全部设置写进 `meta.json`。
+
+**Mac 上的自检**（Qwen2.5-1.5B，60 份业绩公告，原文 + 匿名化；`experiments/text_qwen2_check.py`，不看任何收益，结果见 `experiments/results/text_qwen2_check_Qwen_Qwen2.5_1.5B_Instruct.md`）：
+
+- 60/60 份都有分数；各字段概率和与 1 的偏差 ≤ 1.2e−7。
+- `one_off` 起初只允许 yes / no，模型常答 none，valid_mass 中位数只有 0.68。改成允许 yes / no / none（none 同 no）以后，中位数 0.94，5% 分位 0.59。这次修改只看了格式，没看收益。
+- 分数不再扎堆：60 份的 `tone_score` 有 51 个不同取值，但 1.5B 给出的范围很窄（−0.09 到 0.12，概率最大的档位几乎都是 4）。`revenue_score`、`profit_score` 分得开（−0.78 到 1.00）。7B 的分布要等 PC 结果出来再看。
+- 原文和匿名化两版的相关系数：`tone_score` 0.98，`outlook_score` 0.92，`revenue_score`、`profit_score`、`guidance_score` 都在 0.99 以上。
+- Mac MPS 上约 4.1 秒/份（v1 是 5.2 秒/份）。
+
+<!-- QWEN2_PC -->
+
+**v1（`score_llm.py`，只留作记录，T4–T6 不用）**：贪心解码（`do_sample=False`，等价于 temperature 0），系统提示和用户提示的全文见 `score_llm.py`（版本 `qwen-v1`）。要求只输出 JSON：`sentiment`（−1 到 1）、`guidance`（raised / lowered / maintained / not_mentioned，比文档的三类多了「维持」，因为重申指引很常见）、`event_type`（earnings、guidance、management_change、merger_acquisition、financing、dividend_buyback、legal_regulatory、restructuring、shareholder_vote、other）。长文件按 1,500 个 token 切段，最多 2 段（见文末），逐段打分后汇总：情绪按段长加权平均；只要有一段说上调（且没有一段说下调）就算上调，下调同理；事件类型取第一段的。回复先按 JSON 解析，失败时用正则逐个字段提取，`parse_ok_frac` 记录每篇有多少段解析成功。
 
 **存储**：每个版本（模型名 × 修订号 × 打分规则或提示词版本 × 原文/匿名）一个目录 `data/cache/text_scores/{模型}__{修订号}__{版本}__{raw|anon}/`。`meta.json` 里存提示词全文和参数，每批结果追加成一个新的 `part-*.parquet`，已有的文件从不改写。同一版本下提示词不一致时直接报错，必须换版本号。已经打过分的公告会跳过，可以随时中断。
 
@@ -110,8 +141,8 @@ Mac：text/pc/mac_pipeline.sh（后台）
        code.zip（git archive HEAD）、inputs/docs_8k/*.parquet、inputs/filings_8k.parquet（不含原始 HTML）、
        run_on_pc.ps1、PC_README.md、MANIFEST.txt（大小 + SHA-256 + git 提交号）
   3. 每 3 分钟检查 /Volumes/factor_share 是否已挂载、可写（不会自己挂载，要输 PC 密码）→ 拷成 step4_package/
-  4. Mac 上跑 Qwen 1.5B 小样本（60 份，原文 + 匿名，调试流程用）
-  5. 每 5 分钟检查 results/DONE.json → 出现后把 results/text_scores/ 拷回 data/cache/text_scores/
+  4. Mac 上跑 Qwen 1.5B 小样本（qwen-v2，60 份，原文 + 匿名，调试流程用）
+  5. 每 5 分钟检查 results/DONE_v2.json → 出现后把 results/text_scores/ 拷回 data/cache/text_scores/
 
 PC：用户在 PowerShell 里运行（不需要管理员）
   cd <factor_share>\step4_package
@@ -119,8 +150,11 @@ PC：用户在 PowerShell 里运行（不需要管理员）
     nvidia-smi 检查（驱动 < 570 时提示更新：RTX 50 系列需要 CUDA 12.8）
     → uv 装 Python 3.11 + torch cu128 + bitsandbytes（都在 %LOCALAPPDATA%\factor_lab_pc）
     → 在 GPU 上实际算一次（检查 sm_120 内核和 4-bit 量化层）
-    → finbert_all → finbert_anon_earn → qwen7b_raw → qwen7b_anon（每个阶段完成写 results\stage_*.done）
-    → results\DONE.json
+    → finbert_all → finbert_anon_earn → qwen7b_v2_raw → qwen7b_v2_anon（每个阶段完成写 results\stage_*.done，
+      已有 .done 的阶段跳过）
+    → results\DONE_v2.json
+  （第一次打的包跑的是 qwen-v1；用户中途停掉，换成 v2 的包重跑。FinBERT 两段已经完成，不重跑；
+   v1 留下的部分结果在 ..._qwen-v1-nf4_... 目录，分析脚本不读。）
   进度：results\STATUS.txt、logs\run_on_pc_*.log（Mac 上随时可以看）。出错写 results\FAILED.txt；
   重新运行同一条命令即可续跑（完成的阶段和已打分的公告都会跳过）。
 
@@ -128,8 +162,8 @@ Mac：结果回来以后
   .venv/bin/python -m experiments.text_run_all     # T2/T4/T5/T6
 ```
 
-**Qwen 7B 的量化**：bf16 权重约 15 GB，16 GB 显存放不下（还要留 KV cache）。这里用 bitsandbytes 4-bit NF4（双重量化，bf16 计算），约占 5.5 GB，transformers 原生支持，bitsandbytes 在 Windows 上有官方 wheel。8-bit（LLM.int8）也能放下，但生成慢好几倍。量化方式写进打分版本号（`qwen-v1-nf4`），不会和不量化的结果混在一起。显存不足时会自动把这一批对半拆开重试。
+**Qwen 7B 的量化**：bf16 权重约 15 GB，16 GB 显存放不下（还要留 KV cache）。这里用 bitsandbytes 4-bit NF4（双重量化，bf16 计算），约占 5.5 GB，transformers 原生支持，bitsandbytes 在 Windows 上有官方 wheel。8-bit（LLM.int8）也能放下，但生成慢好几倍。量化方式写进打分版本号（`qwen-v2-nf4`），不会和不量化的结果混在一起。显存不足时会自动把这一批对半拆开重试。
 
 **每篇最多 2 段**（`LLM_MAX_CHUNKS = 2`，每段 1,500 个 token）：业绩新闻稿平均约 7,500 个 token，标题、摘要、管理层引语和指引基本都在前 3,000 个 token，后面多是财务表格和非 GAAP 调节。按 4 段上限，7B 跑原文 + 匿名两版要生成约 16 万次；改成 2 段后约 9 万次。这个改动是在任何 Qwen 打分之前定下的。
 
-**估计用时**（5070 Ti，粗略）：FinBERT 全部 8-K 约 1 小时，FinBERT 匿名化版约 20 分钟，Qwen 7B 每个变体 5–8 小时（第一次运行还要先下载约 15 GB 的权重）。
+**实际用时**（5070 Ti）：FinBERT 全部 8-K 33.6 分钟（约每秒 2,630 句），FinBERT 匿名化版 12.9 分钟。Qwen 7B 4-bit 的 qwen-v1 实测约 0.9 秒/份（批量 16，含生成）。qwen-v2 不生成文字，但提示词从 209 个 token 增加到 411 个；Mac 上 1.5B 的 v2 比 v1 快约 25%。按此估计每个变体 4–6 小时（23,817 份，约 4.7 万段，6,900 万正文 token）。

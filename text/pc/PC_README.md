@@ -4,7 +4,7 @@
 
 | 文件 | 内容 |
 |---|---|
-| `run_on_pc.ps1` | 一键脚本：装环境 → FinBERT → Qwen 7B，结果写回共享文件夹 |
+| `run_on_pc.ps1` | 一键脚本：装环境 → FinBERT（已完成的跳过）→ Qwen 7B（qwen-v2），结果写回共享文件夹 |
 | `code.zip` | factor_lab 代码（git 当前提交，见 `MANIFEST.txt`） |
 | `inputs\docs_8k\*.parquet` | 解析后的 8-K 正文（按年份分文件），不含原始 HTML |
 | `inputs\filings_8k.parquet` | 公告元数据（代码、Item、接收时间、可用日） |
@@ -36,14 +36,14 @@
    |---|---|---|
    | `finbert_all` | FinBERT 给全部约 7.6 万份 8-K 按句打分（fp16） | 约 1 小时 |
    | `finbert_anon_earn` | FinBERT 给业绩公告的匿名化版打分（对照组） | 约 20 分钟 |
-   | `qwen7b_raw` | Qwen2.5-7B-Instruct，bitsandbytes 4-bit NF4，全部约 2.4 万份业绩公告的原文 | 约 5–8 小时（首次先下载约 15 GB 权重） |
-   | `qwen7b_anon` | 同上，匿名化版 | 约 5–8 小时 |
+   | `qwen7b_v2_raw` | Qwen2.5-7B-Instruct，bitsandbytes 4-bit NF4，打分规则 qwen-v2，全部 23,817 份业绩公告的原文 | 约 4–6 小时 |
+   | `qwen7b_v2_anon` | 同上，匿名化版 | 约 4–6 小时 |
 
-   用时是粗略估计。7B 用 4-bit 是因为 bf16 的权重约 15 GB，放不进 16 GB 显存。4-bit NF4 约占 5.5 GB，bitsandbytes 在 Windows 上有官方 wheel。量化方式写进了打分版本号（`qwen-v1-nf4`），不会和不量化的结果混在一起。
+   已经有 `results\stage_*.done` 的阶段会直接跳过（FinBERT 两段第一次运行时已经完成）。Qwen 的用时按第一次运行（qwen-v1）实测的约 0.9 秒/份估计：v2 不再生成文字，只读概率，但提示词长一些。日志里每 200 份打印一次速度和预计剩余时间。旧版 qwen-v1 留下的部分结果在 `..._qwen-v1-nf4_...` 目录里，不会被用到。7B 用 4-bit 是因为 bf16 的权重约 15 GB，放不进 16 GB 显存。4-bit NF4 约占 5.5 GB，bitsandbytes 在 Windows 上有官方 wheel。量化方式写进了打分版本号（`qwen-v1-nf4`），不会和不量化的结果混在一起。
 
 ## 结果和进度
 
 - 打分结果：`factor_share\results\text_scores\<版本>\part-*.parquet` 和 `meta.json`（模型名、修订号、提示词全文、量化方式）。
 - 进度：`factor_share\results\STATUS.txt`（当前阶段），`factor_share\logs\run_on_pc_*.log`（完整日志；`LATEST.txt` 写着最新的日志文件名）。
-- 全部完成后写 `factor_share\results\DONE.json`。Mac 在后台等这个文件，出现后会自动把结果拷回去，接着做 T4–T6。
+- 全部完成后写 `factor_share\results\DONE_v2.json`。Mac 在后台等这个文件，出现后会自动把结果拷回去，接着做 T4–T6。
 - 出错时写 `factor_share\results\FAILED.txt`，错误详情见日志。
