@@ -16,6 +16,11 @@ say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 writable() { mount | grep -q " on $SHARE (smbfs" && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
 SMB_URL="smb://<pc-address>/factor_share"
 DONE_NAME=DONE_v2.json                       # qwen-v2 的完成标记（v1 的 DONE.json 不再等）
+pc_failed_now() {
+  local f="$SHARE/results/FAILED.txt" ready="$SHARE/step4_package/PACKAGE_READY.txt" lf
+  lf="$SHARE/logs/$(tr -d '\r\357\273\277' < "$SHARE/logs/LATEST.txt" 2>/dev/null)"
+  [ -f "$f" ] && [ -f "$lf" ] && [ "$lf" -nt "$ready" ] && [ "$f" -nt "$ready" ]
+}
 
 # 等共享文件夹可写；断开时在日志里写一行「共享文件夹未挂载」（只写一次），提示用户在访达里 ⌘K 重连
 wait_share() {
@@ -70,8 +75,11 @@ until [ -f "$SHARE/results/$DONE_NAME" ]; do
   if ! writable && [ $warned_done -eq 0 ]; then
     say "共享文件夹未挂载或不可写：请在访达里按 ⌘K 连接 $SMB_URL（PC 结果要等重连后才能取回）"; warned_done=1
   elif writable; then warned_done=0; fi
-  if [ -f "$SHARE/results/FAILED.txt" ] && [ ! -f data/cache/pc_failed_seen_v2 ]; then
-    say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")"; touch data/cache/pc_failed_seen_v2
+  # 只认这次的包拷过去以后启动的运行写的 FAILED.txt（用户按 Ctrl+C 停掉旧版时留下的不算）
+  if pc_failed_now; then
+    [ ! -f data/cache/pc_failed_seen_v2 ] && say "PC 报告失败：$(cat "$SHARE/results/FAILED.txt")" && touch data/cache/pc_failed_seen_v2
+  else
+    rm -f data/cache/pc_failed_seen_v2     # 用户修好后重跑，FAILED.txt 会被删掉；之后再失败还会提示
   fi
   sleep 300
 done
