@@ -68,7 +68,7 @@ import pandas as pd
 
 from text import config as tcfg
 from text.score_llm import QUANT_CHOICES, QwenScorer, doc_text, sample_for_llm
-from text.store import ScoreStore
+from text.store import ScoreStore, read_meta, write_meta
 
 PROMPT_VERSION = "qwen-v2"
 SCALE = ("1", "2", "3", "4", "5", "6", "7")
@@ -332,8 +332,8 @@ def run(docs: pd.DataFrame, model_name: str, variants=("raw",), device=None, dty
         store = ScoreStore(model_name, scorer.revision, prompt_version(scorer.quant), v, meta=meta)
         if not store.parts():  # 还没有任何结果：meta.json 换成这次的设置（之前中断的运行可能用了别的分批参数）
             mp = store.dir / "meta.json"
-            info = {**json.loads(mp.read_text()), **meta}
-            mp.write_text(json.dumps(info, indent=2, ensure_ascii=False, default=str))
+            info = {**read_meta(mp), **meta}
+            write_meta(mp, info)
         stores[v] = store
         texts = texts_raw if v == "raw" else anonymize_docs(docs, texts_raw)
         done = store.done_ids()

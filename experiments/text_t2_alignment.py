@@ -14,7 +14,7 @@ import pandas as pd
 
 import config
 from experiments.common import fmt_table, save
-from experiments.text_common import dev_only, filings, find_version, scores
+from experiments.text_common import dev_only, filings, find_version, llm_versions, scores
 from text import config as tcfg
 from text.align import check_acceptance_timezone, trading_calendar
 from text.edgar import EdgarClient, _done_path
@@ -41,11 +41,10 @@ def manual_sample(f: pd.DataFrame, n: int = 20, seed: int = config.SEED) -> pd.D
     return pd.DataFrame(rows)
 
 
-def no_early_appearance(n: int = 20, seed: int = config.SEED) -> dict:
+def no_early_appearance(ver: str | None, n: int = 20, seed: int = config.SEED) -> dict:
     """真实数据：去掉某一份公告重算特征，它的可用日之前所有股票的特征都不变；可用日当天它所在股票的值变化。"""
-    ver = find_version(tcfg.FINBERT_MODEL)
     if ver is None:
-        return {"skipped": "还没有 FinBERT 打分"}
+        return {"skipped": "还没有打分"}
     cal = trading_calendar()
     cal = cal[cal < config.HOLDOUT_START]
     ev = dev_only(event_table(scores(ver), filings()))
@@ -76,23 +75,30 @@ def main():
     tz = check_acceptance_timezone(f)
     lag = (f["available_date"] - f["acceptance_et"].dt.tz_localize(None).dt.normalize()).dt.days
     sample = manual_sample(f)
-    chk = no_early_appearance()
+    vers = [("FinBERT", find_version(tcfg.FINBERT_MODEL))]
+    vers += [(f"{m} qwen-v2 原文", raw) for m, raw, _ in llm_versions()]
+    chks = {name: {"version": ver, **no_early_appearance(ver)} for name, ver in vers}
     lines = ["# T2 时间对齐", "",
-             f"公告数 {tz['n']:,}。时区检查：美东 17:30 之前接收的公告里，接收日期 = filingDate 的占 "
-             f"{100 * tz['same_day_before_1730']:.2f}%；17:30–22:00 接收的（{tz['n_1730_2200']:,} 份）里占 "
-             f"{100 * tz['same_day_1730_2200']:.2f}%。EDGAR 规定 17:30 以后接收的公告记为下一个工作日，"
-             "所以 acceptanceDateTime 是美东墙上时间（虽然带 Z）。", "",
+             f"公告数 {tz['n']:,}。时区检查（EDGAR 规定美东 17:30 以后接收的公告 filingDate 记为下一个工作日）：", "",
+             "| acceptanceDateTime 的解读 | 17:30 前接收、日期 = filingDate | 17:30 后接收、日期 = filingDate | 17:30 后的份数 |",
+             "|---|---|---|---|",
+             *[f"| {name} | {100 * tz[k + '_same_day_before_1730']:.2f}% | {100 * tz[k + '_same_day_after_1730']:.2f}% | "
+               f"{tz[k + '_n_after_1730']:,} |" for k, name in (("utc", "UTC 换算成美东（采用）"),
+                                                                ("if_eastern", "当作美东墙上时间（对照）"))],
+             "", "正确的解读应该是 17:30 前接近 100%、17:30 后接近 0。", "",
              "接收日期到可用日的自然日间隔分布：" + ", ".join(
                  f"{k} 天 {v:,}" for k, v in lag.value_counts().sort_index().items()), "",
              "## 随机 20 份（种子 42）", "", fmt_table(sample.set_index("代码")), "",
              "## 真实数据：特征表里不早于可用日出现", ""]
-    if "skipped" in chk:
-        lines.append(chk["skipped"])
-    else:
-        lines.append(f"随机 {chk['n']} 份公告逐份去掉后重算特征（半衰期 20）：可用日之前全部股票的特征都不变 = "
-                     f"{chk['all_unchanged_before']}；可用日当天该股票的特征发生变化 = {chk['all_change_on_day']}。")
+    for name, chk in chks.items():
+        if "skipped" in chk:
+            lines.append(f"- {name}：{chk['skipped']}")
+        else:
+            lines.append(f"- {name}（`{chk['version']}`）：随机 {chk['n']} 份公告逐份去掉后重算特征（半衰期 20），"
+                         f"可用日之前全部股票的特征都不变 = {chk['all_unchanged_before']}；"
+                         f"可用日当天该股票的特征发生变化 = {chk['all_change_on_day']}。")
     save("text_t2_alignment", "\n".join(lines), {"tz_check": tz, "sample": sample.astype(str).to_dict("records"),
-                                                  "no_early": chk})
+                                                  "no_early": chks})
 
 
 if __name__ == "__main__":

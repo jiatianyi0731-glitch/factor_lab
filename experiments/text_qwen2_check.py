@@ -49,10 +49,10 @@ def check(model: str) -> str:
         raise SystemExit(f"没有 {model} 的 qwen-v2 结果")
     for v, df in data.items():
         out.append(f"\n## {v}\n")
-        sums = {f: df[[f"{f}_p{k}" for k in s2.SCALE]].astype(float).sum(1) for f in s2.SCALE_FIELDS}
+        sums = {f: df[[f"{f}_p{k}" for k in s2.SCALE]].astype(float).sum(axis=1) for f in s2.SCALE_FIELDS}
         for f, labels in s2.FIELDS:
             if f not in s2.SCALE_FIELDS:
-                sums[f] = df[[f"{f}_p_{lab}" for lab in labels]].astype(float).sum(1)
+                sums[f] = df[[f"{f}_p_{lab}" for lab in labels]].astype(float).sum(axis=1)
         dev = max(float((x - 1).abs().max()) for x in sums.values())
         n_ok = int(df["sentiment"].notna().sum())
         out.append(f"- 有分数的份数：{n_ok}/{len(df)}（受约束解码，不存在解析失败）")

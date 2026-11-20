@@ -1,10 +1,11 @@
 """T6：情绪特征加进第 1 步的 LightGBM，比较加入前后的 IC 和回测（开发期，保留集不碰）。
 
-    .venv/bin/python -m experiments.text_t6_lgbm [--source finbert|<打分版本目录名>]
+    .venv/bin/python -m experiments.text_t6_lgbm [--source finbert|qwen-raw|qwen-anon|<打分版本目录名>]
 
 设定（运行前定好，不按结果改）：
 
-* 情绪来源：FinBERT 对全部已打分 8-K 的分数（默认）；
+* 情绪来源：FinBERT 对全部已打分 8-K 的分数（默认）；另外分别用 qwen-v2 的原文版和匿名化版
+  （只有业绩公告，分数 = tone_score）各跑一遍，结果写进 ``text_t6_lgbm__qwen_raw`` / ``__qwen_anon``；
 * 特征：去中心化分数的指数衰减加权和，半衰期 10 / 20 / 60 个交易日，横截面排名，
   没有公告 = 中性；三列一起加到第 1 步的 8 个价格特征上；
 * 模型、划分、回测：和第 1 步完全相同（``pipeline.default_splits``，``models.LGBMModel``，
@@ -23,7 +24,7 @@ import pandas as pd
 import config
 from experiments.common import (PRED_DIR, dataset, fmt_table, ic_row, long_short, perf_row, portfolio,
                                 predictions, save, spy, weekly_ic)
-from experiments.text_common import dev_only, filings, find_version, scores
+from experiments.text_common import dev_only, filings, find_version, llm_versions, scores
 from metrics import cross_sectional_ic, ic_summary, perf_stats, subperiod
 from models import LGBMModel, walk_forward_predict
 from pipeline import default_splits
@@ -79,9 +80,18 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="finbert")
     args = ap.parse_args(argv)
-    ver = find_version(tcfg.FINBERT_MODEL) if args.source == "finbert" else args.source
+    out_name = "text_t6_lgbm"
+    if args.source == "finbert":
+        ver = find_version(tcfg.FINBERT_MODEL)
+    elif args.source in ("qwen-raw", "qwen-anon"):
+        lv = [v for v in llm_versions() if "7B" in v[0]] or llm_versions()
+        ver = (lv[0][1] if args.source == "qwen-raw" else lv[0][2]) if lv else None
+        out_name += "__" + args.source.replace("-", "_")
+    else:
+        ver = args.source
+        out_name += "__" + ver
     if ver is None:
-        raise SystemExit("还没有 FinBERT 打分")
+        raise SystemExit(f"还没有 {args.source} 的打分")
     ds = dataset()
     base = predictions("lgbm")
     S = sent_features(ver, ds)
@@ -126,7 +136,7 @@ def main(argv=None):
         lines += [f"## {label}", "", fmt_table(tab, pct_cols=pct), "", "逐周 IC 差（配对 t 检验）：", "",
                   fmt_table(pr), ""]
     lines += [f"各测试期早停轮数：{folds['best_iteration'].tolist()}"]
-    save("text_t6_lgbm", "\n".join(lines), data)
+    save(out_name, "\n".join(lines), data)
 
 
 if __name__ == "__main__":

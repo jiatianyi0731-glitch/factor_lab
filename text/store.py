@@ -24,6 +24,19 @@ import pandas as pd
 from text import config as tcfg
 
 
+
+def read_meta(path: Path) -> dict:
+    """读 meta.json。一律按 UTF-8 写；早先在 Windows 上没指定编码写出的文件是 GBK，读的时候兼容。"""
+    raw = Path(path).read_bytes()
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError:
+        return json.loads(raw.decode("gbk"))
+
+
+def write_meta(path: Path, info: dict) -> None:
+    Path(path).write_text(json.dumps(info, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+
 def _slug(s: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", s)
 
@@ -40,13 +53,13 @@ class ScoreStore:
         info = {"model": model, "revision": self.revision, "prompt_version": prompt_version,
                 "variant": variant, **(meta or {})}
         if mpath.exists():
-            old = json.loads(mpath.read_text())
+            old = read_meta(mpath)
             for k in ("model", "revision", "prompt_version", "variant", "prompt"):
                 if k in info and k in old and old[k] != info[k]:
                     raise ValueError(f"版本 {self.dir.name} 的 {k} 和已有的不一致；改了提示词请换版本号")
         else:
             info["created"] = time.strftime("%Y-%m-%d %H:%M:%S")
-            mpath.write_text(json.dumps(info, indent=2, ensure_ascii=False, default=str))
+            write_meta(mpath, info)
 
     def parts(self) -> list[Path]:
         return sorted(self.dir.glob("part-*.parquet"))
@@ -90,7 +103,7 @@ def list_versions(root: Path = tcfg.SCORES_DIR) -> pd.DataFrame:
     for d in sorted(Path(root).glob("*__*")):
         if not (d / "meta.json").exists():
             continue
-        meta = json.loads((d / "meta.json").read_text())
+        meta = read_meta(d / "meta.json")
         n = sum(len(pd.read_parquet(p, columns=["accession"])) for p in d.glob("part-*.parquet"))
         rows.append({"dir": d.name, **{k: meta.get(k) for k in
                      ("model", "revision", "prompt_version", "variant", "created")}, "n": n})

@@ -36,8 +36,8 @@
    |---|---|---|
    | `finbert_all` | FinBERT 给全部约 7.6 万份 8-K 按句打分（fp16） | 约 1 小时 |
    | `finbert_anon_earn` | FinBERT 给业绩公告的匿名化版打分（对照组） | 约 20 分钟 |
-   | `qwen7b_v2_raw` | Qwen2.5-7B-Instruct，bitsandbytes 4-bit NF4，打分规则 qwen-v2，全部 23,817 份业绩公告的原文 | 约 4–6 小时 |
-   | `qwen7b_v2_anon` | 同上，匿名化版 | 约 4–6 小时 |
+   | `qwen7b_v2_raw` | Qwen2.5-7B-Instruct，bitsandbytes 4-bit NF4，打分规则 qwen-v2，全部 23,817 份业绩公告的原文 | 约 7.5–8 小时（2026-11 实测 7 小时 40 分） |
+   | `qwen7b_v2_anon` | 同上，匿名化版 | 约 7.5–8 小时（2026-11 实测 7 小时 40 分） |
 
    已经有 `results\stage_*.done` 的阶段会直接跳过（FinBERT 两段第一次运行时已经完成）。Qwen 的用时按第一次运行（qwen-v1）实测的约 0.9 秒/份估计：v2 不再生成文字，只读概率，但提示词长一些。日志里每 200 份打印一次速度、显存峰值和预计剩余时间；第一个 200 份里每一批都打印用时，正常时每批几秒。如果任务管理器里「共享 GPU 内存」一直在涨、每批要几十秒，就按 Ctrl+C，加 `-QwenTokens 8192 -QwenBatch 4` 重新运行。旧版 qwen-v1 留下的部分结果在 `..._qwen-v1-nf4_...` 目录里，不会被用到。7B 用 4-bit 是因为 bf16 的权重约 15 GB，放不进 16 GB 显存。4-bit NF4 约占 5.5 GB，bitsandbytes 在 Windows 上有官方 wheel。量化方式写进了打分版本号（`qwen-v2-nf4`），不会和不量化的结果混在一起。
 

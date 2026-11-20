@@ -3,7 +3,7 @@
     .venv/bin/python -m experiments.text_t4_lookahead
 
 对每个同时有 raw 和 anon 版本的模型（Qwen，以及作对照的 FinBERT），在同一批公告上比较：
-分数相关系数、平均差、平均绝对差、业绩指引 / 事件类型一致率，以及「分数 vs 第 0 天和
+分数相关系数、平均差、平均绝对差、业绩指引 / 是否超预期的标签一致率，以及「分数 vs 第 0 天和
 CAR[1,5] 超额收益」的秩相关在匿名化前后的变化——按截止日期前后分开。
 
 判断逻辑：如果模型靠记忆认出公司和结果，那么在**截止日期之前**，原文分数与真实
@@ -16,31 +16,31 @@ import pandas as pd
 
 from data.loader import load_panel
 from experiments.common import fmt_table, save
-from experiments.text_common import cutoff_label, dev_only, filings, find_version, scores
+from experiments.text_common import cutoff_label, dev_only, filings, find_version, llm_versions, scores
 from text import config as tcfg
 from text.event_study import event_returns
 from text.features import event_table
-from text.store import list_versions
+
+LABELS = (("guidance", "指引一致率"), ("expectations", "超预期标签一致率"), ("tone", "语气档位一致率"))
 
 
 def pairs() -> list[tuple[str, str, str]]:
-    v = list_versions()
+    """FinBERT（对照）+ qwen-v2 全量版本里同时有原文和匿名化的。"""
     out = []
-    if v.empty:
-        return out
-    for m in v["model"].unique():
-        raw, anon = find_version(m, "raw"), find_version(m, "anon")
-        if raw and anon:
-            out.append((m, raw, anon))
+    raw, anon = find_version(tcfg.FINBERT_MODEL, "raw"), find_version(tcfg.FINBERT_MODEL, "anon")
+    if raw and anon:
+        out.append((tcfg.FINBERT_MODEL, raw, anon))
+    out += [(m, r, a) for m, r, a in llm_versions() if a]
     return out
 
 
 def compare(model: str, raw: str, anon: str, f: pd.DataFrame, panel) -> tuple[pd.DataFrame, dict]:
     a = scores(raw)
     b = scores(anon)
-    sc = "sentiment" if "sentiment" in a.columns else "score"
-    m = a[["accession", sc] + [c for c in ("guidance", "event_type") if c in a]].merge(
-        b[["accession", sc] + [c for c in ("guidance", "event_type") if c in b]],
+    sc = "score"
+    labs = [c for c, _ in LABELS if c in a.columns]
+    m = a[["accession", sc] + labs].merge(
+        b[["accession", sc] + labs],
         on="accession", suffixes=("_raw", "_anon"))
     ev = dev_only(event_table(m.rename(columns={f"{sc}_raw": "score"}), f)).drop_duplicates("accession")
     ev = event_returns(ev, panel.adj_close, panel.spy["adj_close"])
@@ -55,9 +55,9 @@ def compare(model: str, raw: str, anon: str, f: pd.DataFrame, panel) -> tuple[pd
         row = {"期间": period, "公告数": len(s),
                "原文均值": x.mean(), "匿名均值": y.mean(),
                "相关系数": x.corr(y), "平均差(原文−匿名)": (x - y).mean(), "平均绝对差": (x - y).abs().mean()}
-        if "guidance_raw" in s:
-            row["指引一致率"] = (s["guidance_raw"] == s["guidance_anon"]).mean()
-            row["事件类型一致率"] = (s["event_type_raw"] == s["event_type_anon"]).mean()
+        for c, name in LABELS:
+            if c in labs:
+                row[name] = (s[c + "_raw"] == s[c + "_anon"]).mean()
         for ret in ("day0", "car_1_5"):
             ok = s[ret].notna()
             row[f"原文 vs {ret} 秩相关"] = x[ok].corr(s.loc[ok, ret], method="spearman")

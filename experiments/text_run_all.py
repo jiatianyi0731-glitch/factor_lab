@@ -15,7 +15,11 @@ def main():
     for mod in (text_t2_alignment, text_t4_lookahead, text_t5_event_study, text_t6_lgbm):
         t = time.time()
         print(f"\n===== {mod.__name__} =====")
-        mod.main([]) if mod is text_t6_lgbm else mod.main()
+        if mod is text_t6_lgbm:
+            for src in ("finbert", "qwen-raw", "qwen-anon"):
+                mod.main(["--source", src])
+        else:
+            mod.main()
         print(f"({time.time() - t:.0f} 秒)")
 
 

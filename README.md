@@ -231,3 +231,5 @@ vol/ regime/ text/   第 2–5 步
 第 3 步（HMM 市场状态识别）的结果和说明见 [regime/README.md](regime/README.md)。
 
 第 2 步（波动率预测 + 波动率目标仓位）的结果和说明见 [vol/README.md](vol/README.md)。
+
+第 4 步（8-K 情绪因子）的结果和说明见 [text/README.md](text/README.md)。

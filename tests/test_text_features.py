@@ -250,3 +250,15 @@ def test_load_version_dedupes_and_reports(tmp_path):
     assert duplicate_report(raw) == {"rows": 2, "accessions": 2, "inconsistent": 1}
     d = load_version(st.dir.name, root=tmp_path)
     assert list(d["accession"]) == ["a", "b"] and d.loc[d.accession == "b", "score"].item() == 0.2
+
+
+def test_read_meta_utf8_and_gbk(tmp_path):
+    """meta.json 按 UTF-8 写；早先在 Windows 上没指定编码写出的 GBK 文件也能读。"""
+    import json
+    from text.store import read_meta, write_meta
+    info = {"chunk_aggregation": "按段长（token）加权平均", "n": 2}
+    write_meta(tmp_path / "a.json", info)
+    assert (tmp_path / "a.json").read_bytes().decode("utf-8")
+    assert read_meta(tmp_path / "a.json") == info
+    (tmp_path / "b.json").write_bytes(json.dumps(info, ensure_ascii=False).encode("gbk"))
+    assert read_meta(tmp_path / "b.json") == info

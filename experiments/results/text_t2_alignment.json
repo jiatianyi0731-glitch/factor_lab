@@ -1,0 +1,531 @@
+{
+  "tz_check": {
+    "n": 75855,
+    "utc_same_day_before_1730": 0.9999298855732556,
+    "utc_same_day_after_1730": 0.05260840854061193,
+    "utc_n_after_1730": 4543,
+    "if_eastern_same_day_before_1730": 0.9957973536461241,
+    "if_eastern_same_day_after_1730": 0.9365831093880788,
+    "if_eastern_n_after_1730": 45398
+  },
+  "sample": [
+    {
+      "代码": "LOW",
+      "accession": "0000060667-15-000025",
+      "Items": "2.02,9.01",
+      "acceptanceDateTime（原样）": "2015-02-25T13:28:56.000Z",
+      "索引页 Accepted": "2015-02-25 08:28:56",
+      "美东时间": "2015-02-25 Wed 08:28:56 EST",
+      "filingDate": "2015-02-25",
+      "反应日（第 0 天）": "2015-02-25",
+      "可用日": "2015-02-26"
+    },
+    {
+      "代码": "STZ",
+      "accession": "0000016918-15-000013",
+      "Items": "5.02",
+      "acceptanceDateTime（原样）": "2015-04-10T20:15:12.000Z",
+      "索引页 Accepted": "2015-04-10 16:15:12",
+      "美东时间": "2015-04-10 Fri 16:15:12 EDT",
+      "filingDate": "2015-04-10",
+      "反应日（第 0 天）": "2015-04-13",
+      "可用日": "2015-04-13"
+    },
+    {
+      "代码": "LVS",
+      "accession": "0001193125-15-296734",
+      "Items": "7.01,9.01",
+      "acceptanceDateTime（原样）": "2015-08-20T10:15:15.000Z",
+      "索引页 Accepted": "2015-08-20 06:15:15",
+      "美东时间": "2015-08-20 Thu 06:15:15 EDT",
+      "filingDate": "2015-08-20",
+      "反应日（第 0 天）": "2015-08-20",
+      "可用日": "2015-08-21"
+    },
+    {
+      "代码": "WY",
+      "accession": "0000106535-15-000033",
+      "Items": "7.01,9.01",
+      "acceptanceDateTime（原样）": "2015-09-09T22:24:39.000Z",
+      "索引页 Accepted": "2015-09-09 18:24:39",
+      "美东时间": "2015-09-09 Wed 18:24:39 EDT",
+      "filingDate": "2015-09-10",
+      "反应日（第 0 天）": "2015-09-10",
+      "可用日": "2015-09-10"
+    },
+    {
+      "代码": "PEG",
+      "accession": "0001193125-15-325983",
+      "Items": "5.02,9.01",
+      "acceptanceDateTime（原样）": "2015-09-23T12:41:36.000Z",
+      "索引页 Accepted": "2015-09-23 08:41:36",
+      "美东时间": "2015-09-23 Wed 08:41:36 EDT",
+      "filingDate": "2015-09-23",
+      "反应日（第 0 天）": "2015-09-23",
+      "可用日": "2015-09-24"
+    },
+    {
+      "代码": "NCLH",
+      "accession": "0001571049-16-015846",
+      "Items": "1.01,2.03",
+      "acceptanceDateTime（原样）": "2016-06-08T20:23:11.000Z",
+      "索引页 Accepted": "2016-06-08 16:23:11",
+      "美东时间": "2016-06-08 Wed 16:23:11 EDT",
+      "filingDate": "2016-06-08",
+      "反应日（第 0 天）": "2016-06-09",
+      "可用日": "2016-06-09"
+    },
+    {
+      "代码": "TFC",
+      "accession": "0000092230-16-000165",
+      "Items": "7.01,9.01",
+      "acceptanceDateTime（原样）": "2016-06-14T13:46:08.000Z",
+      "索引页 Accepted": "2016-06-14 09:46:08",
+      "美东时间": "2016-06-14 Tue 09:46:08 EDT",
+      "filingDate": "2016-06-14",
+      "反应日（第 0 天）": "2016-06-14",
+      "可用日": "2016-06-15"
+    },
+    {
+      "代码": "WDC",
+      "accession": "0001193125-17-093192",
+      "Items": "1.01,2.03,7.01,9.01",
+      "acceptanceDateTime（原样）": "2017-03-23T15:05:57.000Z",
+      "索引页 Accepted": "2017-03-23 11:05:57",
+      "美东时间": "2017-03-23 Thu 11:05:57 EDT",
+      "filingDate": "2017-03-23",
+      "反应日（第 0 天）": "2017-03-23",
+      "可用日": "2017-03-24"
+    },
+    {
+      "代码": "AMZN",
+      "accession": "0001193125-17-258008",
+      "Items": "8.01,9.01",
+      "acceptanceDateTime（原样）": "2017-08-15T12:27:35.000Z",
+      "索引页 Accepted": "2017-08-15 08:27:35",
+      "美东时间": "2017-08-15 Tue 08:27:35 EDT",
+      "filingDate": "2017-08-15",
+      "反应日（第 0 天）": "2017-08-15",
+      "可用日": "2017-08-16"
+    },
+    {
+      "代码": "PRU",
+      "accession": "0001193125-18-148731",
+      "Items": "2.02,7.01,9.01",
+      "acceptanceDateTime（原样）": "2018-05-02T20:26:06.000Z",
+      "索引页 Accepted": "2018-05-02 16:26:06",
+      "美东时间": "2018-05-02 Wed 16:26:06 EDT",
+      "filingDate": "2018-05-02",
+      "反应日（第 0 天）": "2018-05-03",
+      "可用日": "2018-05-03"
+    },
+    {
+      "代码": "IEX",
+      "accession": "0000832101-18-000035",
+      "Items": "2.02,7.01,9.01",
+      "acceptanceDateTime（原样）": "2018-07-25T14:13:03.000Z",
+      "索引页 Accepted": "2018-07-25 10:13:03",
+      "美东时间": "2018-07-25 Wed 10:13:03 EDT",
+      "filingDate": "2018-07-25",
+      "反应日（第 0 天）": "2018-07-25",
+      "可用日": "2018-07-26"
+    },
+    {
+      "代码": "WFC",
+      "accession": "0001387131-20-000799",
+      "Items": "9.01",
+      "acceptanceDateTime（原样）": "2020-01-31T20:04:17.000Z",
+      "索引页 Accepted": "2020-01-31 15:04:17",
+      "美东时间": "2020-01-31 Fri 15:04:17 EST",
+      "filingDate": "2020-01-31",
+      "反应日（第 0 天）": "2020-01-31",
+      "可用日": "2020-02-03"
+    },
+    {
+      "代码": "HWM",
+      "accession": "0001104659-20-136066",
+      "Items": "8.01",
+      "acceptanceDateTime（原样）": "2020-12-16T14:14:53.000Z",
+      "索引页 Accepted": "2020-12-16 09:14:53",
+      "美东时间": "2020-12-16 Wed 09:14:53 EST",
+      "filingDate": "2020-12-16",
+      "反应日（第 0 天）": "2020-12-16",
+      "可用日": "2020-12-17"
+    },
+    {
+      "代码": "CSGP",
+      "accession": "0001193125-21-043388",
+      "Items": "8.01,9.01",
+      "acceptanceDateTime（原样）": "2021-02-16T12:34:02.000Z",
+      "索引页 Accepted": "2021-02-16 07:34:02",
+      "美东时间": "2021-02-16 Tue 07:34:02 EST",
+      "filingDate": "2021-02-16",
+      "反应日（第 0 天）": "2021-02-16",
+      "可用日": "2021-02-17"
+    },
+    {
+      "代码": "COR",
+      "accession": "0001140859-22-000009",
+      "Items": "1.01,7.01,9.01",
+      "acceptanceDateTime（原样）": "2022-02-25T21:04:19.000Z",
+      "索引页 Accepted": "2022-02-25 16:04:19",
+      "美东时间": "2022-02-25 Fri 16:04:19 EST",
+      "filingDate": "2022-02-25",
+      "反应日（第 0 天）": "2022-02-28",
+      "可用日": "2022-02-28"
+    },
+    {
+      "代码": "PPG",
+      "accession": "0000079879-23-000028",
+      "Items": "5.07",
+      "acceptanceDateTime（原样）": "2023-04-21T20:01:12.000Z",
+      "索引页 Accepted": "2023-04-21 16:01:12",
+      "美东时间": "2023-04-21 Fri 16:01:12 EDT",
+      "filingDate": "2023-04-21",
+      "反应日（第 0 天）": "2023-04-24",
+      "可用日": "2023-04-24"
+    },
+    {
+      "代码": "FAST",
+      "accession": "0000815556-23-000046",
+      "Items": "5.02,7.01,9.01",
+      "acceptanceDateTime（原样）": "2023-10-12T13:16:29.000Z",
+      "索引页 Accepted": "2023-10-12 09:16:29",
+      "美东时间": "2023-10-12 Thu 09:16:29 EDT",
+      "filingDate": "2023-10-12",
+      "反应日（第 0 天）": "2023-10-12",
+      "可用日": "2023-10-13"
+    },
+    {
+      "代码": "CCI",
+      "accession": "0001051470-24-000114",
+      "Items": "5.02,8.01,9.01",
+      "acceptanceDateTime（原样）": "2024-04-10T20:28:41.000Z",
+      "索引页 Accepted": "2024-04-10 16:28:41",
+      "美东时间": "2024-04-10 Wed 16:28:41 EDT",
+      "filingDate": "2024-04-10",
+      "反应日（第 0 天）": "2024-04-11",
+      "可用日": "2024-04-11"
+    },
+    {
+      "代码": "CVX",
+      "accession": "0000093410-26-000123",
+      "Items": "5.02",
+      "acceptanceDateTime（原样）": "2026-05-29T13:13:55.000Z",
+      "索引页 Accepted": "2026-05-29 09:13:55",
+      "美东时间": "2026-05-29 Fri 09:13:55 EDT",
+      "filingDate": "2026-05-29",
+      "反应日（第 0 天）": "2026-05-29",
+      "可用日": "2026-06-01"
+    },
+    {
+      "代码": "MSFT",
+      "accession": "0001193125-26-380280",
+      "Items": "7.01,9.01",
+      "acceptanceDateTime（原样）": "2026-09-02T20:30:24.000Z",
+      "索引页 Accepted": "2026-09-02 16:30:24",
+      "美东时间": "2026-09-02 Wed 16:30:24 EDT",
+      "filingDate": "2026-09-02",
+      "反应日（第 0 天）": "2026-09-03",
+      "可用日": "2026-09-03"
+    }
+  ],
+  "no_early": {
+    "FinBERT": {
+      "version": "ProsusAI_finbert__0bc2ac10dd__fb-v1-s200-t128__raw",
+      "n": 20,
+      "all_unchanged_before": true,
+      "all_change_on_day": true,
+      "rows": [
+        {
+          "accession": "0001193125-20-272042",
+          "ticker": "SLB",
+          "available": "2020-10-20",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001193125-15-305151",
+          "ticker": "SNPS",
+          "available": "2015-08-28",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001193125-21-303124",
+          "ticker": "BRK-B",
+          "available": "2021-10-21",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001193125-15-330297",
+          "ticker": "PPL",
+          "available": "2015-09-29",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001506307-19-000074",
+          "ticker": "KMI",
+          "available": "2019-04-18",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001014473-20-000033",
+          "ticker": "VRSN",
+          "available": "2020-10-23",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001104659-15-071622",
+          "ticker": "FDX",
+          "available": "2015-10-21",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001053507-19-000010",
+          "ticker": "AMT",
+          "available": "2019-02-28",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001324424-22-000063",
+          "ticker": "EXPE",
+          "available": "2022-11-04",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000766704-15-000029",
+          "ticker": "WELL",
+          "available": "2015-08-05",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001193125-24-201356",
+          "ticker": "GEHC",
+          "available": "2024-08-16",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001104659-21-130743",
+          "ticker": "CMS",
+          "available": "2021-10-29",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001437749-20-008898",
+          "ticker": "GNRC",
+          "available": "2020-05-01",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000766704-18-000024",
+          "ticker": "WELL",
+          "available": "2018-04-27",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001283699-15-000037",
+          "ticker": "TMUS",
+          "available": "2015-07-31",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001113169-21-000016",
+          "ticker": "TROW",
+          "available": "2021-05-25",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001564590-20-021659",
+          "ticker": "EXPD",
+          "available": "2020-05-07",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001053507-16-000022",
+          "ticker": "AMT",
+          "available": "2016-03-10",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001104659-20-083610",
+          "ticker": "WM",
+          "available": "2020-07-16",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000935703-19-000018",
+          "ticker": "DLTR",
+          "available": "2019-03-07",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        }
+      ]
+    },
+    "Qwen/Qwen2.5-7B-Instruct qwen-v2 原文": {
+      "version": "Qwen_Qwen2.5-7B-Instruct__a09a35458c__qwen-v2-nf4__raw",
+      "n": 20,
+      "all_unchanged_before": true,
+      "all_change_on_day": true,
+      "rows": [
+        {
+          "accession": "0000950170-22-013215",
+          "ticker": "MAA",
+          "available": "2022-07-28",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000074208-16-000116",
+          "ticker": "UDR",
+          "available": "2016-02-03",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001628280-17-010052",
+          "ticker": "HUBB",
+          "available": "2017-10-25",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001193125-16-459857",
+          "ticker": "AIG",
+          "available": "2016-02-12",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000936468-20-000113",
+          "ticker": "LMT",
+          "available": "2020-07-22",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000927628-21-000244",
+          "ticker": "COF",
+          "available": "2021-07-23",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001260221-16-000087",
+          "ticker": "TDG",
+          "available": "2016-10-05",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001868275-23-000030",
+          "ticker": "CEG",
+          "available": "2023-05-05",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001099800-17-000005",
+          "ticker": "EW",
+          "available": "2017-02-02",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001633917-18-000094",
+          "ticker": "PYPL",
+          "available": "2018-04-26",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000051434-21-000031",
+          "ticker": "IP",
+          "available": "2021-07-30",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000060086-22-000020",
+          "ticker": "L",
+          "available": "2022-05-03",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001558370-20-007082",
+          "ticker": "ULTA",
+          "available": "2020-05-29",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000055785-22-000006",
+          "ticker": "KMB",
+          "available": "2022-01-27",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000064040-22-000109",
+          "ticker": "SPGI",
+          "available": "2022-05-04",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000011544-18-000058",
+          "ticker": "WRB",
+          "available": "2018-07-25",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000713676-20-000017",
+          "ticker": "PNC",
+          "available": "2020-01-16",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000891092-20-001606",
+          "ticker": "OMC",
+          "available": "2020-02-12",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0001104659-16-117954",
+          "ticker": "OXY",
+          "available": "2016-05-06",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        },
+        {
+          "accession": "0000920148-16-000188",
+          "ticker": "LH",
+          "available": "2016-04-26",
+          "unchanged_before": true,
+          "changes_on_available_day": true
+        }
+      ]
+    }
+  }
+}
