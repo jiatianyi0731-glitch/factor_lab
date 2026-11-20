@@ -75,3 +75,5 @@ transformers==5.23.0
 truststore==0.10.5
 typer==0.29.2
 typing-inspection==0.4.5
+# 第 5 步（句向量）
+sentence-transformers==6.3.0

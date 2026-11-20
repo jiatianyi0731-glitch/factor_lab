@@ -11,3 +11,4 @@ lxml
 hmmlearn  # 第 3 步
 torch  # 第 4-5 步
 transformers  # 第 4-5 步
+sentence-transformers  # 第 5 步
