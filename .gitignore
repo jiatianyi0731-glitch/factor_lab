@@ -8,3 +8,8 @@ data/cache/*
 
 # generated predictions (large; regenerate with experiments/run_all.py)
 experiments/results/preds/
+
+# 模拟盘：行情缓存、日志、运行锁（账本、快照、模型、报告要提交）
+paper/cache/
+paper/logs/
+paper/.run.lock
