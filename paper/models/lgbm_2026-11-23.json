@@ -1,0 +1,11 @@
+{
+ "backend": "lgbm",
+ "best_iteration": 88,
+ "block_start": "2026-11-23",
+ "file": "models/lgbm_2026-11-23.txt",
+ "n_train": 616725,
+ "sha256": "5bd34c3d7d0a2991784e9f8fda9a1d0508260a1f8788c3a920cae5874d5c406b",
+ "train_end": "2026-11-18",
+ "train_start": "2021-11-29",
+ "trained_on": "2026-11-27"
+}
