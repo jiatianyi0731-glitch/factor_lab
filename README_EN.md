@@ -117,7 +117,7 @@ bash tools/setup_env.sh                                  # Python 3.11 venv via 
 
 **Fresh-clone check (2026-12-04).** I cloned the repo into an empty directory and ran the commands above.
 - **Prices.** 496 of 504 tickers matched the original data exactly. Yahoo no longer serves AES and TECH, SNDK's history changed, and 5 tickers have a few revised returns.
-- **Tests.** 292 passed; 3 were skipped because they need the 8-K data.
+- **Tests.** 295 passed; 2 were skipped because they need the 8-K data.
 - **Results.** Headline numbers moved only slightly:
 
 | Metric (development period) | Committed | Fresh clone |
