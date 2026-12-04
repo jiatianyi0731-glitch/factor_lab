@@ -1,0 +1,108 @@
+# factor_lab: weekly S&P 500 stock selection, tested to the point of breaking
+
+**What.** I built a walk-forward backtest for weekly S&P 500 stock selection and used it in five steps: price factors with LightGBM, volatility forecasting and vol targeting, HMM regimes, LLM sentiment on 75,855 8-K filings, and a 10-K text network. I then combined only the parts that passed a pre-written inclusion rule into one strategy and ran it once on a locked holdout (Nov 2024 – Nov 2026).
+**Main result.** After removing the survivorship bias I could remove, there is no evidence that the strategy beats SPY. On the holdout it returned 6.4%/yr vs SPY 14.3% (Sharpe 0.49 vs 0.87), and no variant survives a multiple-testing adjustment. The one result that held up is risk prediction: an ML-corrected HAR volatility forecast beats plain HAR on the holdout by 16.7% in log-MSE (DM t = 4.0).
+**Why the result can be trusted.** Each model was trained on a rolling 5-year window and tested on the next 6 months, giving 28 out-of-sample test periods with a 5-day gap between training and test. Automated tests overwrite all data after day t and check that every feature computed on day t stays the same. Each result is compared with placebos: random signals, shuffled labels, shuffled scores and time-shifted positions. The final spec was hash-locked and committed before the holdout was opened, and the holdout was read once for the final strategy. Significance is adjusted for the number of configurations tried across the whole project (DSR, Holm/BH, Hansen SPA).
+
+The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its own README: [step 1](README.md), [step 2](vol/README.md), [step 3](regime/README.md), [step 4](text/README.md) and [step 5](text/README_network.md). Every number below comes from `REPORT.md` or `experiments/results/`.
+
+## Setup
+
+- **Universe**: the 503 S&P 500 constituents as of 2026-11-18, with daily data from yfinance starting in 2005. Each week the model ranks the stocks and the strategy buys the top 10% equal-weighted, long only, at 10 bp per side.
+- **Development period**: 28 walk-forward test periods, 2011-01 to 2024-10. Each one trains on 5 years, tests on 6 months, and keeps a 5-day gap between the two.
+- **Holdout**: 2024-11-01 onward. The data loaders refuse to return holdout rows unless they are explicitly unlocked.
+
+## Results of the five steps (development period, out-of-sample)
+
+| Step | What was tested | Result | Verdict |
+|---|---|---|---|
+| 1. Price factors | 8 price features (momentum, short-term reversal, volatility, volume, distance to 52-week high) → LightGBM, ridge, single factor | Weekly rank IC 0.010 (t = 1.60). Top-minus-bottom-decile Sharpe 0.49. Placebos ≈ 0 | Weak. Not significant even before adjusting for multiple tests (one-sided p = 0.055) |
+| 2. Volatility | Forecast 5-day realized vol (HAR, EWMA, LightGBM, HAR + LightGBM residual), then scale positions to a vol target | HAR + LGBM residual beats HAR by +18.4% log-MSE (DM t 7.1) and +15.9% QLIKE. Vol targeting cuts the stock portfolio's max drawdown from −55% to about −20/−23% at similar Sharpe. The placebo (time-shifted forecast) does not | **Works.** It controls risk; it does not add return |
+| 3. HMM regimes | 2/3-state Gaussian HMM with a hand-written forward filter (hmmlearn's `predict` uses smoothing, which leaks future data), go to cash in the high-vol state | Main spec Sharpe 0.67, best specs 0.83–0.87, vs plain vol targeting 0.92 and SPY 0.83 | Worse than the simpler method |
+| 4. 8-K sentiment | FinBERT and Qwen2.5-7B (constrained, logprob-scored) on 75,855 filings, with anonymized and original texts | On earnings releases, Qwen's top-minus-bottom quintile day-0 reaction is +2.00% (t 9.3). The tradable CAR[1,5] is −0.12%. Adding sentiment to the LightGBM model raises its long-short Sharpe from 0.49 to 0.58, but a placebo also reaches 0.56. Weekly IC difference t = 0.55 | The LLM understands the text, but prices adjust on the announcement day |
+| 5. 10-K text network | bge-small embeddings of Item 1 (business description), top-10 peers per firm per year, peer-return lead-lag | 24% of peers share the firm's GICS sub-industry, vs 1.2% at random. The raw peer-gap IC of 0.017 (t 4.4) is matched by *random* peers and comes from the firm's own short-term reversal. Increment over GICS peers: ΔIC 0.000 (t 0.14) | No information beyond what GICS sectors already provide |
+
+## Holdout (2024-11-05 to 2026-11-18, 511 trading days, run once)
+
+Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanced every 2 weeks, with a 15% vol target (EWMA of the held basket), 10 bp per side. Spec hash `fda75f5b063dfddd` ([PREREGISTRATION.md](capstone/PREREGISTRATION.md)).
+
+**Headline table: point-in-time membership.** A stock can only be bought after the date it joined the index.
+
+| Strategy | Dev Sharpe | Dev excess vs SPY | **Holdout CAGR** | **Holdout Sharpe** | **Holdout max DD** | **Holdout excess vs SPY** |
+|---|---|---|---|---|---|---|
+| Main strategy | 0.75 | −3.5% | **6.4%** | **0.49** | **−12.6%** | **−7.9%** |
+| Variant 2 (same picks, no vol target) | 0.70 | +2.4% | 20.5% | 0.77 | −22.5% | +6.3% |
+| Main + Qwen sentiment | 0.71 | −4.1% | 5.8% | 0.44 | −13.4% | −8.5% |
+| SPY buy-and-hold | 0.83 | — | 14.3% | 0.87 | −18.8% | — |
+| SPY + same vol target | 0.92 | −2.3% | 9.6% | 0.76 | −15.3% | −4.6% |
+
+**The same strategies on the naive universe (today's constituents, survivorship-biased):**
+
+| Strategy | Holdout Sharpe | Holdout excess vs SPY |
+|---|---|---|
+| Main strategy | 1.10 | +2.8% |
+| Variant 2 | 1.19 | **+26.0%** |
+
+Most of the gap between +26.0% and +6.3% comes from 40 stocks that joined the index during the holdout, such as APP, HOOD, COIN, RDDT and VRT. They joined because they had risen, and the naive universe holds them from the start. Excluding them for the whole period gives a middle figure of +15.3%.
+
+Other holdout checks:
+- **Signal stability.** The holdout IC is 0.029 (0.025 with point-in-time membership). This is inside the development range of −0.042 to +0.046. There is no sign of overfitting, but also no proof that the edge exists.
+- **LLM look-ahead.** All 4,328 holdout earnings releases are dated after Qwen2.5's training cutoff. Day-0 Q5−Q1 is +2.01% on raw text and +1.99% on anonymized text. Raw minus anonymized is −0.31% (t −1.0). The model did not do better on raw text, so there is no sign it recognised the companies. The tradable window stays at about 0: CAR[1,5] = −0.16%.
+- **Volatility forecast.** HAR + LGBM residual vs HAR: +16.7% log-MSE (DM t 4.0), +14.7% QLIKE (t 2.4). This is the only edge that held up on the holdout.
+- **Vol targeting cost return.** It halved drawdown, but after the April 2025 crash the volatility forecast spiked and exposure was cut sharply just before the V-shaped rebound (average exposure over the holdout was 60%). From May to August 2025 the main strategy made +9.9% while SPY made +16.7%.
+
+## Survivorship bias and multiple testing, stated plainly
+
+**Survivorship bias.** The universe is today's constituent list, which causes two separate errors:
+1. **Future joiners are present before they joined.** This is fixable with a point-in-time membership mask, which the headline table uses.
+2. **Firms that were delisted, acquired or went bankrupt are missing entirely.** This cannot be fixed with yfinance. It needs CRSP or a similar database. The headline table is therefore still biased upward, and every "excess vs SPY" figure in this repo should be read as an upper bound.
+
+**Multiple testing.** Across the project I counted 37 meaningfully distinct candidate configurations (lenient count) and 143 configurations whose returns I looked at (conservative count).
+
+| Test | Result |
+|---|---|
+| Core signal IC (t = 1.60, one-sided p = 0.055), adjusted | Bonferroni and Holm p = 1.0; Benjamini–Hochberg q = 0.14–0.56 |
+| Deflated Sharpe Ratio, variant 2 vs SPY (point-in-time membership), information ratio 0.28 | 0.85 unadjusted → **0.004–0.13** at N = 37–143 (significance threshold 0.95) |
+| Hansen SPA: does any tested strategy beat SPY? (point-in-time membership) | p = 0.36 over 99 configurations; p = 0.31 over the 4 pre-registered strategies. Cannot reject "none beats SPY" |
+| Same SPA test on the survivorship-biased universe | p = 0.02. This rejection is mostly an artifact of the bias |
+
+**Execution check.** I moved trades from the signal-day close to the next day's open. Results stayed the same or got slightly better: main strategy holdout Sharpe 0.49 → 0.52. The stock selection's excess return comes entirely from overnight returns spread over the whole holding period; the stocks do worse than average during the trading day. The first night after the signal adds nothing, so waiting one day to trade costs nothing.
+
+**How often the holdout was used.** I disclose it fully:
+1. Step 1 evaluated its own model on the holdout.
+2. The capstone pre-registered the final strategy and ran it once.
+3. A later robustness pass recomputed the stored holdout predictions with next-open execution, only as a check that could make the conclusion worse.
+
+No setting was ever chosen using holdout data.
+
+## What I'd do differently
+
+1. **Use a point-in-time universe with delisted firms from day one.** I built five steps on today's constituent list and fixed half the survivorship bias afterwards. CRSP through WRDS should be the starting point, not the last item on the list.
+2. **Keep a trial log from the first experiment.** I counted the trials after the fact, from READMEs and result files, which is why I can only give a range (N = 37–143). Logging every configuration as it is run makes the deflated Sharpe exact. Pre-registering each step, not only the final one, would have kept the count small.
+3. **Lock the holdout until the very end.** Step 1 opened it to check its own model, so the final run was the second look. Each intermediate step should have been judged on the development period only.
+4. **Run a power calculation before building.** With weekly IC ≈ 0.01 and IC volatility ≈ 0.17, a two-year holdout cannot confirm the signal: reaching t = 2 at biweekly rebalancing would take about 1,100 periods, roughly 43 years. Knowing this up front would have pointed me to problems with more statistical power, such as risk prediction, a broader or less efficient universe, or event windows I can actually trade.
+5. **Make realistic execution the default.** Trading at the next open and modeling spread and impact costs should be the baseline, with close-to-close as the sensitivity check. I had it the other way round.
+6. **Test the LLM where it actually adds information.** The model reads earnings releases well, but the market prices them by the close. The trading window that might be usable is between an after-hours release and the next open, which needs intraday data. Anonymizing executive names, not only company names, would also make the look-ahead check stricter.
+
+## Forward test (paper trading)
+
+Since the holdout has been used, the only clean out-of-sample evidence left is the future. [`paper/`](paper/README.md) runs the frozen strategy forward:
+
+- **Start.** The first rebalance was on **2026-11-27**, at that day's close, recorded on time with 50 names. No return before that date counts.
+- **Frozen spec.** The capstone spec hash `fda75f5b063dfddd` plus a forward-rules hash `5335d4bef67dd453` are checked on every run, and the job refuses to run if either changes.
+- **Four tracked lines.** Main strategy, variant 2, SPY, and SPY with the same vol target. Each is computed with close execution, the pre-registered default, and next-open execution.
+- **Universe.** The S&P 500 membership as it stands on each date. A forward test has no survivorship bias by construction.
+- **Ledgers.** `paper/ledger/positions.jsonl` holds target holdings and `daily.jsonl` holds daily NAV. Both are append-only and **hash-chained**: each entry stores the SHA-256 of the previous one. Each entry is committed to git as soon as it is written. Holdings must be in the ledger before the next market open to count as on time; runs that catch up after a missed day are flagged `late`.
+- **Schedule.** A user-level launchd job checks every hour and does whatever is due.
+- **What to expect.** After one year the standard error of the Sharpe ratio is about ±1.0, and of excess vs SPY about ±11%. The forward test can detect a strategy that breaks; it cannot prove an edge. Results are reported in [`paper/REPORT.md`](paper/REPORT.md).
+
+## Reproduce
+
+```bash
+tools/setup_env.sh                                   # Python 3.11 venv (uv)
+.venv/bin/python -m pytest                           # full test suite
+.venv/bin/python -m experiments.run_all --fresh      # step 1 from cached data
+.venv/bin/python -m capstone.dev_run                 # development-period results of the final strategy
+.venv/bin/python -m capstone.report_figures          # summary figure
+# capstone.run_holdout refuses to run again: its result is already committed
+```
