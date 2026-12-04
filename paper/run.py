@@ -155,23 +155,58 @@ def _run_locked(ctx: Context, root: Path, spec_hash: str) -> dict:
     latest = snaps.load(snaps.entries()[-1])["ticker"].tolist()
     cache = prices.PriceCache(root)
 
-    def download(full: bool):
-        tick = sorted(set(held) | {config.BENCHMARK} | (set(latest) if full else set()))
-        lo = min([pd.Timestamp(d) for d in planned] + [pd.Timestamp(T)])
-        start = pd.Timestamp(lo.year - frozen.PRICE_HISTORY_YEARS, 1, 1)
-        long, info = cache.update(tick, start, T, ctx.fetch_prices)
-        log.info("行情：请求 %s 只，下载到 %s 只；没下载到 %s 只（其中 %s 只沿用缓存）", info["requested"],
-                 info["downloaded"], len(info["missing"]), len(info["kept_from_cache"]))
-        return prices.build_market(long, T)
+    lo = min([pd.Timestamp(d) for d in planned] + [pd.Timestamp(T)])
+    start = pd.Timestamp(lo.year - frozen.PRICE_HISTORY_YEARS, 1, 1)
 
-    mkt = download(full=bool(planned))
+    def download(tick):
+        long, info = cache.update(sorted(tick), start, T, ctx.fetch_prices)
+        log.info("行情：请求 %s 只，下载到 %s 只；没下载到 %s 只（其中 %s 只沿用缓存）%s", info["requested"],
+                 info["downloaded"], len(info["missing"]), len(info["kept_from_cache"]),
+                 f"；{len(info['truncated'])} 只只返回了一小段历史，沿用缓存：{info['truncated'][:10]}"
+                 if info.get("truncated") else "")
+        return long, info
+
+    def wanted(full: bool) -> set:
+        return set(held) | {config.BENCHMARK} | (set(latest) if full else set())
+
+    full = bool(planned)
+    long, info = download(wanted(full))
+    mkt = prices.build_market(long, T)
     if pd.Timestamp(T) not in mkt.dates:
         log.warning("行情里还没有 %s 的数据，稍后再试", T)
         return {"status": "data_not_ready", "latest_completed": str(T)}
     rdates = [d.date() for d in tradingcal.rebalance_dates(mkt.dates, T, first)]
     pending = [d for d in rdates if str(d) not in done_r]
-    if pending and not planned:   # 节假日表和数据不一致时，补下载整个股票池
-        mkt = download(full=True)
+    if pending and not full:   # 节假日表和数据不一致时，补下载整个股票池
+        full = True
+        long, info = download(wanted(True))
+        mkt = prices.build_market(long, T)
+
+    # ---- 行情不完整：上一个交易日还有数据、今天却没下载到的股票，多半是数据源临时出错，不是退市
+    since = pd.Timestamp(drecs[-1]["date"]) if drecs else mkt.dates[-2]
+    check = {p["ticker"] for p in recs[-1]["positions"]} if recs else set()
+    if full:
+        check |= set(latest)
+
+    def suspects(lg) -> list[str]:
+        last = lg.groupby("ticker")["date"].max()
+        return sorted(t for t in check if t in last.index and since <= last[t] < pd.Timestamp(T))
+
+    sus = suspects(long)
+    retry = sorted(set(sus) | (set(info["missing"]) - set(long["ticker"])) | set(info.get("truncated", [])))
+    if retry:
+        log.warning("%s 只股票没有 %s 的数据，单独重试一次：%s", len(retry), T, retry[:20])
+        try:
+            long, _ = download(set(retry))
+            mkt = prices.build_market(long, T)
+        except prices.PriceFetchError as e:   # 重试的这几只一只都没下载到：照旧用已有数据
+            log.warning("单独重试没有下载到任何数据：%s", e)
+        sus = suspects(long)
+    if sus:
+        if ctx.now() < tradingcal.deadline(T) - dt.timedelta(minutes=30):
+            log.warning("这些股票上一个交易日还有数据、%s 却没有，先不记录，下一个小时再试：%s", T, sus)
+            return {"status": "data_incomplete", "latest_completed": str(T), "missing": sus}
+        log.warning("离截止时间不到 30 分钟，这些股票按最后可得价格结算（视同停牌/退市）：%s", sus)
 
     # ---- 调仓
     store = ModelStore(root, ctx.backend, ctx.forward_start)

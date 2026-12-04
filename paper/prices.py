@@ -17,9 +17,19 @@ import pandas as pd
 from data.loader import FIELDS, Panel, to_panel
 
 
+class PriceFetchError(RuntimeError):
+    """行情下载失败（多半是网络不通）。"""
+
+
 def yf_fetch(tickers: list[str], start: str) -> pd.DataFrame:
     from data.download import download_prices
-    return download_prices(sorted(set(tickers)), start=start)
+    try:
+        df = download_prices(sorted(set(tickers)), start=start)
+    except Exception as e:   # yfinance 一只都没下载到时，download_prices 会在拼表时出 KeyError
+        raise PriceFetchError(f"yfinance 行情下载失败（{type(e).__name__}: {e}），多半是网络不通") from e
+    if df.empty:
+        raise PriceFetchError("yfinance 没有返回任何数据，多半是网络不通")
+    return df
 
 
 class PriceCache:
@@ -40,6 +50,17 @@ class PriceCache:
         new = new.copy()
         new["date"] = pd.to_datetime(new["date"]).dt.tz_localize(None).dt.normalize()
         new = new[new["date"] <= pd.Timestamp(last)]
+        # 数据源偶尔只返回一小段历史（比如只有最近 1 天）：新数据比缓存里的明显短，就不替换，算作没下载到
+        truncated = []
+        if len(old) and len(new):
+            o_first = old.groupby("ticker")["date"].min()
+            n_first = new.groupby("ticker")["date"].min()
+            floor = pd.Timestamp(start) + pd.Timedelta(days=10)
+            for t, nf in n_first.items():
+                if t in o_first.index and nf > max(o_first[t], pd.Timestamp(start)) + pd.Timedelta(days=10) \
+                        and nf > floor:
+                    truncated.append(t)
+            new = new[~new["ticker"].isin(truncated)]
         got = set(new["ticker"])
         keep_old = old[~old["ticker"].isin(got)]
         df = pd.concat([keep_old, new[["date", "ticker", *FIELDS]]], ignore_index=True)
@@ -52,6 +73,7 @@ class PriceCache:
         tmp.replace(self.path)
         missing = sorted(set(tickers) - got)
         return df, {"requested": len(set(tickers)), "downloaded": len(got), "missing": missing,
+                    "truncated": sorted(truncated),
                     "kept_from_cache": sorted(set(missing) & set(old["ticker"]))}
 
 

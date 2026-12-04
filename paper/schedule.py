@@ -4,8 +4,8 @@
     .venv/bin/python -m paper.schedule status      # 查看状态
     .venv/bin/python -m paper.schedule uninstall   # 停用并删除
 
-时间安排：每小时第 20 分钟跑一次 ``paper.run``，加上开机 / 登录时跑一次（``RunAtLoad``）。
-``paper.run`` 自己按**美东时间**判断有没有该做的事：只有某个交易日美东 17:00 以后、而且这一天还没记录时
+时间安排：每小时第 20 分钟跑一次 ``paper.tick``（= ``paper.run`` + 断联告警 + 月报），加上开机 / 登录时
+跑一次（``RunAtLoad``）。``paper.run`` 自己按**美东时间**判断有没有该做的事：只有某个交易日美东 17:00 以后、而且这一天还没记录时
 才会下载数据、生成记录；其余时候一秒内退出。这样不管 Mac 的系统时区是什么、夏令时怎么切换，
 都会在每个交易日美东 17:00 后的第一个整点 20 分处理当天的数据（现在的系统时区是美国中部时间，
 也就是每天中部 16:20 = 美东 17:20）。Mac 睡眠时错过的运行，launchd 会在唤醒后补跑一次；
@@ -30,7 +30,7 @@ def plist_dict() -> dict:
     py = config.ROOT / ".venv" / "bin" / "python"
     return {
         "Label": LABEL,
-        "ProgramArguments": [str(py), "-m", "paper.run"],
+        "ProgramArguments": [str(py), "-m", "paper.tick"],
         "WorkingDirectory": str(config.ROOT),
         "StartCalendarInterval": [{"Minute": 20}],
         "RunAtLoad": True,
