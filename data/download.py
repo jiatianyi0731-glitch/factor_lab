@@ -105,6 +105,14 @@ def download_prices(tickers: list[str], start: str = config.START_DATE,
     return df.sort_values(["date", "ticker"]).reset_index(drop=True)
 
 
+def _ensure_vix(refresh: bool) -> None:
+    """第 2 步和收尾要用的 VIX（^VIX）也一并下载，存在 data/cache/vix.parquet。"""
+    from vol import settings as vs
+    from vol.data import download_vix
+    if refresh or not vs.VIX_PATH.exists():
+        download_vix()
+
+
 def main(refresh: bool = False) -> None:
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     if refresh or not config.CONSTITUENTS_PATH.exists():
@@ -113,6 +121,7 @@ def main(refresh: bool = False) -> None:
               f"-> {config.CONSTITUENTS_PATH}")
     else:
         cons = pd.read_csv(config.CONSTITUENTS_PATH)
+    _ensure_vix(refresh)
     if config.PRICES_PATH.exists() and not refresh:
         print(f"{config.PRICES_PATH} exists; use --refresh to re-download")
         return

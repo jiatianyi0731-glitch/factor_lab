@@ -98,11 +98,34 @@ Since the holdout has been used, the only clean out-of-sample evidence left is t
 
 ## Reproduce
 
+No third-party data is committed. Only download scripts are included, and each source is pinned where possible.
+
 ```bash
-tools/setup_env.sh                                   # Python 3.11 venv (uv)
-.venv/bin/python -m pytest                           # full test suite
-.venv/bin/python -m experiments.run_all --fresh      # step 1 from cached data
-.venv/bin/python -m capstone.dev_run                 # development-period results of the final strategy
-.venv/bin/python -m capstone.report_figures          # summary figure
-# capstone.run_holdout refuses to run again: its result is already committed
+bash tools/setup_env.sh                                  # Python 3.11 venv via uv (on macOS also patches LightGBM's libomp path)
+.venv/bin/python -m data.download                        # S&P 500 list at a fixed Wikipedia revision + yfinance daily bars + ^VIX (~1 min)
+.venv/bin/python -m data.manifest                        # compare your download with the one this project used
+.venv/bin/python -m pytest                               # full suite (tests that need the 8-K data are skipped)
+.venv/bin/python -m experiments.run_all --fresh          # step 1: IC, backtests, placebos, robustness (~4 min)
+.venv/bin/python -m capstone.dev_run --price-only        # final strategy, development period (~1 min)
+# capstone.run_holdout refuses to run: the holdout result is already committed and may be run only once
 ```
+
+**Data sources and pinning**
+- **Universe.** Wikipedia's "List of S&P 500 companies" at page revision `1384572480`, set as `config.WIKI_REVISION`. This revision gives exactly the 503 names used in the project.
+- **Prices.** yfinance. Yahoo revises history, so a fresh download will not be bit-identical. `data/prices_manifest.csv` records each ticker's date coverage and total log return in the project's original data, and `python -m data.manifest` lists any ticker whose data differs.
+- **Steps 4–5** need SEC EDGAR filings and GPU scoring, which are not part of the quick reproduction. Set a contact in `SEC_USER_AGENT` (SEC fair-access policy), then run `python -m text.download_8k` and the PC scoring flow described in [text/README.md](text/README.md).
+
+**Fresh-clone check (2026-12-04).** I cloned the repo into an empty directory and ran the commands above.
+- **Prices.** 496 of 504 tickers matched the original data exactly. Yahoo no longer serves AES and TECH, SNDK's history changed, and 5 tickers have a few revised returns.
+- **Tests.** 292 passed; 3 were skipped because they need the 8-K data.
+- **Results.** Headline numbers moved only slightly:
+
+| Metric (development period) | Committed | Fresh clone |
+|---|---|---|
+| Main strategy Sharpe (naive universe / point-in-time membership) | 0.998 / 0.747 | 0.994 / 0.741 |
+| Main strategy excess vs SPY (point-in-time membership) | −3.5% | −3.6% |
+| Variant 2 excess vs SPY (point-in-time membership) | +2.4% | +1.9% |
+| LightGBM weekly IC (t-stat) | 0.010 (1.60) | 0.011 (1.76) |
+| LightGBM long-short Sharpe | 0.49 | 0.59 |
+
+The signal-level numbers move the most, which is consistent with a signal this close to zero. None of the conclusions changes.
