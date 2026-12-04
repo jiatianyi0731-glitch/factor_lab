@@ -75,6 +75,8 @@ Other holdout checks:
 
 No setting was ever chosen using holdout data.
 
+**Commit hashes.** The git history was rewritten once before publication, to replace the author email and to drop third-party data files from past commits. Timestamps and file contents are unchanged, so the order *pre-registration committed → holdout run* can still be checked. Documents and ledgers quote the pre-rewrite hashes; [COMMIT_MAP.md](COMMIT_MAP.md) maps old → new (for example the pre-registration `6fc5ec3` → `914b088`, the holdout run at `70fc993` → `61ced3c`).
+
 ## What I'd do differently
 
 1. **Use a point-in-time universe with delisted firms from day one.** I built five steps on today's constituent list and fixed half the survivorship bias afterwards. CRSP through WRDS should be the starting point, not the last item on the list.
