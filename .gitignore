@@ -1,15 +1,26 @@
+# Python / 环境
 .venv/
 __pycache__/
+*.py[cod]
 .pytest_cache/
 .ipynb_checkpoints/
 .DS_Store
+
+# 第三方数据：只提交下载脚本，数据一律放在缓存目录、不提交
+# （行情：yfinance；成分股：维基百科固定修订版；8-K/10-K：SEC EDGAR；模型权重：Hugging Face）
 data/cache/*
 !data/cache/.gitkeep
+paper/cache/
+paper/universe/snapshots/
+
+# 运行时文件：日志、锁
+logs/
+**/logs/
+.run.lock
+**/.run.lock
+
+# 本机私有配置（例如 SEC User-Agent 联系方式 text/sec_ua.local）
+*.local
 
 # generated predictions (large; regenerate with experiments/run_all.py)
 experiments/results/preds/
-
-# 模拟盘：行情缓存、日志、运行锁（账本、快照、模型、报告要提交）
-paper/cache/
-paper/logs/
-paper/.run.lock

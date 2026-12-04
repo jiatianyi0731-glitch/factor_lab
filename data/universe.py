@@ -1,7 +1,7 @@
 """Stock universe (public interface for steps 1-5).
 
 Step-1 universe = **current** S&P 500 members (snapshot in
-``data/sp500_constituents.csv``) that have a valid price on the date.  This has
+``data/cache/sp500_constituents.csv``, built by ``python -m data.download``) that have a valid price on the date.  This has
 survivorship bias: companies that were dropped from the index or went bankrupt
 before the snapshot are missing, and today's members are partly members
 *because* they did well.  See README "已知偏差".

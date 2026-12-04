@@ -14,7 +14,7 @@ PKG=data/cache/pc_package/step4_package
 say() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
 writable() { mount | grep -q " on $SHARE (smbfs" && touch "$SHARE/.mac_write_test" 2>/dev/null && rm -f "$SHARE/.mac_write_test"; }
-SMB_URL="smb://<pc-address>/factor_share"
+SMB_URL="${FACTOR_SHARE_SMB_URL:-smb://<pc-address>/factor_share}"   # PC 共享文件夹地址：用环境变量 FACTOR_SHARE_SMB_URL 设置
 DONE_NAME=DONE_v2.json                       # qwen-v2 的完成标记（v1 的 DONE.json 不再等）
 # 当前 PC 运行是不是在这次的包拷过去以后才启动的：比较日志文件名里的启动时间（run_on_pc_YYYYmmdd_HHMMSS.log）
 # 和 PACKAGE_READY.txt 里的拷贝时间（旧运行的日志一直在追加，不能用修改时间比）

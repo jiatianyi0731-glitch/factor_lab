@@ -32,16 +32,25 @@ FIELDS = {"Open": "open", "High": "high", "Low": "low", "Close": "close",
           "Adj Close": "adj_close", "Volume": "volume"}
 
 
-def fetch_constituents() -> pd.DataFrame:
-    """Scrape the current S&P 500 member list (and the changes table) from Wikipedia.
+WIKI_INDEX = "https://en.wikipedia.org/w/index.php"
 
-    Writes ``data/sp500_constituents.csv`` (committed, so the universe is fixed
-    and reproducible) and ``data/sp500_changes.csv`` (kept for a future
-    point-in-time universe; not used in step 1).
+
+def fetch_constituents(revision: int | None = config.WIKI_REVISION) -> pd.DataFrame:
+    """Download the S&P 500 member list (and the changes table) from Wikipedia.
+
+    By default this fetches the fixed page revision ``config.WIKI_REVISION`` so the
+    universe is identical on every machine; ``revision=None`` fetches the live page.
+    Writes ``data/cache/sp500_constituents.csv`` and ``data/cache/sp500_changes.csv``
+    (third-party data: cached locally, never committed).
     """
     import requests
 
-    html = requests.get(WIKI_URL, headers=UA, timeout=30).text
+    if revision is None:
+        html = requests.get(WIKI_URL, headers=UA, timeout=30).text
+    else:
+        html = requests.get(WIKI_INDEX, params={"title": "List_of_S&P_500_companies",
+                                                "oldid": revision},
+                            headers=UA, timeout=30).text
     tables = pd.read_html(io.StringIO(html))
     cons = tables[0].rename(columns={"Symbol": "ticker", "Security": "name",
                                      "GICS Sector": "sector",
@@ -49,10 +58,12 @@ def fetch_constituents() -> pd.DataFrame:
                                      "Date added": "date_added"})
     cons["ticker"] = cons["ticker"].str.replace(".", "-", regex=False)  # BRK.B -> BRK-B (yfinance)
     cons = cons[["ticker", "name", "sector", "sub_industry", "date_added"]]
-    cons["snapshot_date"] = pd.Timestamp.today().normalize().date()
+    cons["snapshot_date"] = (config.WIKI_SNAPSHOT_DATE if revision == config.WIKI_REVISION
+                             else str(pd.Timestamp.today().normalize().date()))
+    config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cons.to_csv(config.CONSTITUENTS_PATH, index=False)
     if len(tables) > 1:
-        tables[1].to_csv(config.DATA_DIR / "sp500_changes.csv", index=False)
+        tables[1].to_csv(config.CHANGES_PATH, index=False)
     return cons
 
 
@@ -96,13 +107,15 @@ def download_prices(tickers: list[str], start: str = config.START_DATE,
 
 def main(refresh: bool = False) -> None:
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    if refresh or not config.CONSTITUENTS_PATH.exists():
+        cons = fetch_constituents()
+        print(f"wrote {len(cons)} constituents (Wikipedia revision {config.WIKI_REVISION}) "
+              f"-> {config.CONSTITUENTS_PATH}")
+    else:
+        cons = pd.read_csv(config.CONSTITUENTS_PATH)
     if config.PRICES_PATH.exists() and not refresh:
         print(f"{config.PRICES_PATH} exists; use --refresh to re-download")
         return
-    if refresh or not config.CONSTITUENTS_PATH.exists():
-        cons = fetch_constituents()
-    else:
-        cons = pd.read_csv(config.CONSTITUENTS_PATH)
     tickers = sorted(set(cons["ticker"])) + [config.BENCHMARK]
     df = download_prices(tickers)
     missing = sorted(set(tickers) - set(df["ticker"]))

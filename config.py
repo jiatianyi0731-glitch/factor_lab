@@ -16,7 +16,14 @@ ROOT = Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
 PRICES_PATH = CACHE_DIR / "prices.parquet"          # long table, one row per (date, ticker)
-CONSTITUENTS_PATH = DATA_DIR / "sp500_constituents.csv"  # snapshot used for the universe (committed)
+CONSTITUENTS_PATH = CACHE_DIR / "sp500_constituents.csv"  # universe snapshot (downloaded, not committed)
+CHANGES_PATH = CACHE_DIR / "sp500_changes.csv"
+# The universe is the Wikipedia "List of S&P 500 companies" table at this fixed
+# page revision (2026-11-08T23:01:02Z, still the current revision on 2026-11-18,
+# when the project's snapshot was taken). `python -m data.download` fetches exactly
+# this revision, so a fresh clone rebuilds the identical 503-name universe.
+WIKI_REVISION = 1384572480
+WIKI_SNAPSHOT_DATE = "2026-11-18"
 RESULTS_DIR = ROOT / "experiments" / "results"
 FIGURES_DIR = ROOT / "experiments" / "figures"
 
