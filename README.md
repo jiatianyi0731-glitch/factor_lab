@@ -1,237 +1,133 @@
-# factor_lab
+# factor_lab: weekly S&P 500 stock selection, tested to the point of breaking
 
-量化学习项目第 1–5 步的代码仓库。目前完成的是**第 1 步**：一个可信的 walk-forward 回测框架，加上标普 500 周度因子选股基准，并和 SPY 对比。第 2–5 步分别放在 `vol/`、`regime/`、`text/`，它们复用这里的数据缓存、`cv.py`、`metrics.py` 和第 1 步的模型（接口见文末「给第 2–5 步用的公共接口」）。
+**What.** I built a walk-forward backtest for weekly S&P 500 stock selection and used it in five steps: price factors with LightGBM, volatility forecasting and vol targeting, HMM regimes, LLM sentiment on 75,855 8-K filings, and a 10-K text network. I then combined only the parts that passed a pre-written inclusion rule into one strategy and ran it once on a locked holdout (Nov 2024 – Nov 2026).
+**Main result.** After removing the survivorship bias I could remove, there is no evidence that the strategy beats SPY. On the holdout it returned 6.4%/yr vs SPY 14.3% (Sharpe 0.49 vs 0.87), and no variant survives a multiple-testing adjustment. The one result that held up is risk prediction: an ML-corrected HAR volatility forecast beats plain HAR on the holdout by 16.7% in log-MSE (DM t = 4.0).
+**Why the result can be trusted.** Each model was trained on a rolling 5-year window and tested on the next 6 months, giving 28 out-of-sample test periods with a 5-day gap between training and test. Automated tests overwrite all data after day t and check that every feature computed on day t stays the same. Each result is compared with placebos: random signals, shuffled labels, shuffled scores and time-shifted positions. The final spec was hash-locked and committed before the holdout was opened, and the holdout was read once for the final strategy. Significance is adjusted for the number of configurations tried across the whole project (DSR, Holm/BH, Hansen SPA).
 
-## 第 1 步结论
+The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its own README: [step 1](README.zh-CN.md), [step 2](vol/README.md), [step 3](regime/README.md), [step 4](text/README.md) and [step 5](text/README_network.md). Every number below comes from `REPORT.md` or `experiments/results/`.
 
-- **信号很弱但真实存在**：开发期（2011-01 至 2024-10，720 周）的周度 IC 为 0.010–0.013，t 统计量约 1.6，落在文档给出的「常见范围」内。安慰剂（随机信号、打乱标签）的 IC 都在 0 附近（|t| < 0.9）。
-- **三个模型之间差别不大**：LightGBM 的多空夏普最高（0.49），12-1 动量的 IC 均值最高（0.013），岭回归在两项上都夹在中间。LightGBM 在 4 个时段里多空夏普都为正；动量的方向时好时坏。
-- **只做多组合「跑赢 SPY」的主要原因是幸存者偏差**。完整股票池下，动量组合扣 10bp 后年化超额 +8.0%。只用当时已经在指数里的股票时，超额降到 +0.6%，岭回归和 LightGBM 则变成负的（−1.6%、−2.3%）。等权买入整个股票池本身就有 +4.2% 的超额。
-- **成本很关键**：岭回归每周单边换手 59%，成本从 10bp 加到 20bp，超额就从 +1.8% 变成 −5.1%。改成每两周调仓是最有效的降换手办法。
-- **保留集**（2024-11 至 2026-11，106 周，只跑一次）：IC 为 0.017–0.032，在开发期各期 IC 的范围以内，没有过拟合的迹象。只做多超额 +20% 到 +25%，超过了可疑线，但主要是幸存者偏差：这两年新纳入指数的 40 只股票（APP、HOOD、COIN、RDDT、VRT 等）一开始就在股票池里。去掉它们后超额约 +6%，而且只有 2 年数据，噪声很大。
+## Setup
 
-## 环境搭建
+- **Universe**: the 503 S&P 500 constituents as of 2026-11-18, with daily data from yfinance starting in 2005. Each week the model ranks the stocks and the strategy buys the top 10% equal-weighted, long only, at 10 bp per side.
+- **Development period**: 28 walk-forward test periods, 2011-01 to 2024-10. Each one trains on 5 years, tests on 6 months, and keeps a 5-day gap between the two.
+- **Holdout**: 2024-11-01 onward. The data loaders refuse to return holdout rows unless they are explicitly unlocked.
 
-机器上只有系统自带的 Python 3.9，没有 Homebrew。环境用 [uv](https://github.com/astral-sh/uv) 搭建，不需要 sudo，也不改 shell 配置：
+## Results of the five steps (development period, out-of-sample)
 
-```bash
-bash tools/setup_env.sh
-```
-
-脚本做四件事（可以重复运行）：
-
-1. 运行 `python3 -m pip install --user uv`，从 PyPI 把 uv 装进系统 Python 的用户目录（`~/Library/Python/3.9/bin/uv`）。脚本里用全路径调用它。
-2. 运行 `uv python install 3.11`，把 Python 3.11 装进 `~/.local/share/uv/python`。
-3. 新建 `factor_lab/.venv`，安装 `requirements.txt`。精确版本记在 `requirements-lock.txt` 里（Python 3.11.18、pandas 3.1.1、numpy 2.4.6、scikit-learn 1.9.1、lightgbm 4.7.0、yfinance 1.8.0）。要完全复现，运行 `VIRTUAL_ENV=.venv ~/Library/Python/3.9/bin/uv pip install -r requirements-lock.txt`。
-4. **处理 libomp**。LightGBM 的 macOS wheel 依赖 OpenMP 运行库 `@rpath/libomp.dylib`，但只会去 Homebrew（`/opt/homebrew/opt/libomp/lib`）和 MacPorts 的路径里找。没有 Homebrew 时，`import lightgbm` 会直接报错。scikit-learn 的 wheel 自带一份 `sklearn/.dylibs/libomp.dylib`，所以脚本用 `install_name_tool -add_rpath @loader_path/../../sklearn/.dylibs`，给 venv 里的 `lightgbm/lib/lib_lightgbm.dylib` 加一条相对 rpath，再用 `codesign --force --sign -` 重新做 ad-hoc 签名（改过的 dylib 不重新签名，macOS 会拒绝加载）。整个过程只改 `.venv` 里的这一个文件，系统和其他环境都不受影响。**重装或升级 lightgbm 之后，要重跑一次这个脚本。**
-
-检查环境：运行 `.venv/bin/python tools/check_env.py`，它会实际训练一个小 LightGBM 模型（`pytest` 里的 `tests/test_env.py` 也会做同样的检查）。
-
-## 一条命令重跑
-
-```bash
-.venv/bin/python -m data.download                # 只需要一次（要联网），写出 data/cache/prices.parquet
-.venv/bin/python -m pytest                       # 58 个测试：拆股、未来数据、标签、划分、回测机制、环境
-.venv/bin/python -m experiments.run_all --fresh  # 从缓存重跑全部结果（含保留集），约 6 分钟
-```
-
-`run_all` 依次运行 `experiments/` 下的脚本：`s1_s3_data_checks`、`s5_ic`、`s6_backtest`、`placebo`、`s7_robustness`、`s7_holdout`。表格写到 `experiments/results/*.md` 和 `*.json`，图写到 `experiments/figures/`。模型预测缓存在 `experiments/results/preds/`（不进 git），加 `--fresh` 会先删掉再重算。随机种子是固定的（`config.SEED = 42`，LightGBM 设了 `deterministic=True`，回测里排名打平时用带种子的随机数），重跑得到的数字完全一致。下面的表都直接取自 `experiments/results/`。
-
-注意：`data.download` 下载的是「至今」的数据，换一天重新下载，保留集的结尾就会变。要复现本文的数字，请用同一份缓存（截至 2026-11-18）。
-
-## 设定
-
-| 环节 | 设定 |
-|---|---|
-| 数据 | yfinance 日线（开、高、低、收、复权收盘、成交量），2005-01-03 至 2026-11-18；503 只当前成分股加 SPY，共 2,509,591 行。按 SPY 的交易日对齐，缺失值最多向前填充 5 天 |
-| 股票池 | 当前成分股（2026-11-18 从维基百科抓取，`python -m data.download` 固定下载维基百科修订版 1384572480，存在 `data/cache/sp500_constituents.csv`，不提交）中当天有价格的股票。开发期每天 383–498 只 |
-| 特征 | 1 个月和 3 个月收益、12-1 动量、1 周收益、20 天和 60 天波动率、成交量比（20 天均量 ÷ 120 天均量）、距 52 周高点的距离；每天在股票池内做横截面排名，映射到 (0, 1) |
-| 标签 | 第 t 天收盘到第 t+5 天收盘的复权收益，减去当天股票池的平均值 |
-| 划分 | 滚动 5 年训练、6 个月测试，训练和测试之间隔离 5 个交易日，每半年重新训练一次；开发期 28 个测试期（2011-01-03 至 2024-10-31） |
-| 模型 | 12-1 动量排名；岭回归（alpha 在训练窗口最后 20% 上按 IC 选）；LightGBM（15 片叶子、学习率 0.05、min_data_in_leaf 1000，在训练窗口最后 20% 上早停，再用全部训练数据重新拟合） |
-| 组合 | 每周最后一个交易日收盘调仓，买入预测前 10%（约 47 只）等权持有，只做多；成本按成交金额单边 10bp，买卖各算一次 |
-| 保留集 | 2024-11-01 起。开发期的 `load_panel()` 根本读不到这段数据；最终设定在 `config.HOLDOUT_*` 里冻结后才运行，只跑了一次 |
-
-## S1–S3 数据检查
-
-- 前 252 个交易日之后，特征缺失比例都 ≤ 1.3%（`mom_12_1` 和 `dist_52w_high` 最高，缺的是新上市的股票）。
-- 平均横截面秩相关：vol_20 与 vol_60 为 0.83，12-1 动量与 1 周收益为 0.01，1 个月与 3 个月收益为 0.53。
-- 标签每天的均值为 0（最大绝对值 1.9e-16）。横截面标准差：全期中位数 3.38%，2008 年平均 6.05%，2020 年 3 月平均 10.34%，2017 年平均 2.87%。
-- 拆股检验：NVDA 在 2024-06-10 前后的复权价是 120.54 → 121.44，AAPL 在 2020-08-31 前后是 120.86 → 124.96，都是连续的。
-
-## S5 周度 IC（开发期，720 周）
-
-| 模型 | IC 均值 | IC 标准差 | ICIR | t 统计量 | IC>0 占比 |
-|---|---|---|---|---|---|
-| 12-1 动量 | 0.013 | 0.220 | 0.060 | 1.62 | 52.2% |
-| 岭回归 | 0.012 | 0.207 | 0.058 | 1.57 | 52.1% |
-| LightGBM | 0.010 | 0.168 | 0.060 | 1.60 | 52.6% |
-
-岭回归在 15/28 个测试期选了 alpha = 10,000，也就是强烈收缩。LightGBM 早停的轮数中位数只有 16。两者都说明，这些特征里可学的东西很少。逐年 IC 见 `experiments/results/s5_ic.md`，累计 IC 图见 `experiments/figures/s5_cumulative_ic.png`。
-
-## S6 回测（开发期 2011-01 至 2024-10，周度调仓，收盘成交）
-
-| 组合 | 年化收益 | 年化波动 | 夏普 | 最大回撤 | 超额(vs SPY) | 周换手 |
-|---|---|---|---|---|---|---|
-| 12-1 动量 前10% 只做多（扣 10bp） | 21.5% | 21.7% | 1.01 | −35.8% | +8.0% | 15.0% |
-| 岭回归 前10% 只做多（扣 10bp） | 15.3% | 28.7% | 0.64 | −56.1% | +1.8% | 59.3% |
-| LightGBM 前10% 只做多（扣 10bp） | 19.4% | 27.3% | 0.79 | −51.0% | +6.0% | 44.2% |
-| SPY | 13.5% | 16.1% | 0.87 | −31.8% | 0.0% | |
-| 等权股票池（不扣成本） | 17.7% | 17.7% | 1.01 | −36.3% | +4.2% | |
-
-**前 10% 减后 10% 多空（不扣成本，只用来判断信号）**：12-1 动量年化 0.2%，夏普 0.12；岭回归 6.6%，夏普 0.39；LightGBM 7.8%，夏普 0.49。
-
-**降低换手（扣 10bp，相对 SPY 的年化超额 / 周换手）**：
-
-| 模型 | 每周 | 每两周 | 缓冲区（掉出前 20% 才卖） |
+| Step | What was tested | Result | Verdict |
 |---|---|---|---|
-| 12-1 动量 | +8.0% / 15% | +8.9% / 11% | +8.1% / 5% |
-| 岭回归 | +1.8% / 59% | **+6.2% / 32%** | +4.3% / 35% |
-| LightGBM | +6.0% / 44% | **+8.8% / 25%** | +7.4% / 26% |
+| 1. Price factors | 8 price features (momentum, short-term reversal, volatility, volume, distance to 52-week high) → LightGBM, ridge, single factor | Weekly rank IC 0.010 (t = 1.60). Top-minus-bottom-decile Sharpe 0.49. Placebos ≈ 0 | Weak. Not significant even before adjusting for multiple tests (one-sided p = 0.055) |
+| 2. Volatility | Forecast 5-day realized vol (HAR, EWMA, LightGBM, HAR + LightGBM residual), then scale positions to a vol target | HAR + LGBM residual beats HAR by +18.4% log-MSE (DM t 7.1) and +15.9% QLIKE. Vol targeting cuts the stock portfolio's max drawdown from −55% to about −20/−23% at similar Sharpe. The placebo (time-shifted forecast) does not | **Works.** It controls risk; it does not add return |
+| 3. HMM regimes | 2/3-state Gaussian HMM with a hand-written forward filter (hmmlearn's `predict` uses smoothing, which leaks future data), go to cash in the high-vol state | Main spec Sharpe 0.67, best specs 0.83–0.87, vs plain vol targeting 0.92 and SPY 0.83 | Worse than the simpler method |
+| 4. 8-K sentiment | FinBERT and Qwen2.5-7B (constrained, logprob-scored) on 75,855 filings, with anonymized and original texts | On earnings releases, Qwen's top-minus-bottom quintile day-0 reaction is +2.00% (t 9.3). The tradable CAR[1,5] is −0.12%. Adding sentiment to the LightGBM model raises its long-short Sharpe from 0.49 to 0.58, but a placebo also reaches 0.56. Weekly IC difference t = 0.55 | The LLM understands the text, but prices adjust on the announcement day |
+| 5. 10-K text network | bge-small embeddings of Item 1 (business description), top-10 peers per firm per year, peer-return lead-lag | 24% of peers share the firm's GICS sub-industry, vs 1.2% at random. The raw peer-gap IC of 0.017 (t 4.4) is matched by *random* peers and comes from the firm's own short-term reversal. Increment over GICS peers: ΔIC 0.000 (t 0.14) | No information beyond what GICS sectors already provide |
 
-每两周调仓对岭回归和 LightGBM 最有效；缓冲区换手降得差不多，但收益提升更少。动量本身换手就低，两种办法对它几乎没有影响。另外，岭回归和 LightGBM 只做多组合的波动（27%–29%）比文档预期的 15%–20% 高，原因是模型偏向高波动、近期跌得多的股票（短期反转和波动率特征起了作用）。
+## Holdout (2024-11-05 to 2026-11-18, 511 trading days, run once)
 
-**幸存者偏差诊断**：用同一组预测，但每只股票只在维基百科记录的 `date_added`（纳入指数的日期）之后才可以买，平均每周 365 只（完整股票池是 470 只）：
+Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanced every 2 weeks, with a 15% vol target (EWMA of the held basket), 10 bp per side. Spec hash `fda75f5b063dfddd` ([PREREGISTRATION.md](capstone/PREREGISTRATION.md)).
 
-| 只用已入指数的股票 | 年化收益 | 夏普 | 超额(vs SPY) | 多空夏普 |
-|---|---|---|---|---|
-| 12-1 动量 前10%（扣 10bp） | 14.0% | 0.75 | +0.6% | −0.11 |
-| 岭回归 前10%（扣 10bp） | 11.8% | 0.54 | −1.6% | 0.31 |
-| LightGBM 前10%（扣 10bp） | 11.1% | 0.53 | −2.3% | 0.23 |
-| 等权股票池（不扣成本） | 15.2% | 0.90 | +1.7% | |
+**Headline table: point-in-time membership.** A stock can only be bought after the date it joined the index.
 
-净值曲线见 `experiments/figures/s6_equity_curves.png`。
-
-## 安慰剂检验
-
-用随机信号，或者把训练标签在每天的股票之间打乱，然后走完整流程（同样的 28 个 walk-forward 测试期）：
-
-| 安慰剂 | IC 均值 | t 统计量 | 多空夏普 | 只做多相对等权超额（不扣成本） |
-|---|---|---|---|---|
-| 随机信号 | −0.002 | −0.87 | −0.11 | −0.3%（夏普 −0.06） |
-| 岭回归 · 打乱标签 | −0.004 | −0.69 | −0.08 | −0.5%（夏普 0.01） |
-| LightGBM · 打乱标签 | 0.000 | 0.01 | −0.03 | +2.1%（夏普 0.35） |
-
-IC 和多空夏普都接近 0。打乱标签后的 LightGBM 只做多相对等权仍有 +2.1%，但夏普 0.35 在 14 年里约等于 t = 1.3，不显著。来源是在噪声上分裂出来的、对高波动股票的轻微倾斜（相对等权的 beta 约 1.08）。排查过程中发现了一个真实问题，并已修正：只训练一两轮的 LightGBM 每周只有约 40 个不同的预测值，原来排名打平时按列的顺序（也就是字母顺序）选股，现在改成用带种子的随机数打破平局（`backtest._tie_keys`，并加了测试）。
-
-## S7 稳健性（开发期）
-
-**分时段（扣 10bp）**：
-
-| 时段 | 模型 | IC 均值 | IC t | 多空夏普 | 只做多年化 | SPY 年化 | 超额 |
-|---|---|---|---|---|---|---|---|
-| 2011–2015 | 12-1 动量 | 0.023 | 2.16 | 0.65 | 21.2% | 12.2% | +9.0% |
-| | 岭回归 | 0.009 | 0.75 | 0.64 | 16.7% | | +4.5% |
-| | LightGBM | 0.013 | 1.35 | 0.64 | 19.3% | | +7.1% |
-| 2016–2019 | 12-1 动量 | −0.002 | −0.10 | −0.24 | 19.2% | 14.4% | +4.8% |
-| | 岭回归 | 0.015 | 1.12 | 0.13 | 16.1% | | +1.7% |
-| | LightGBM | 0.009 | 0.91 | 0.54 | 22.2% | | +7.8% |
-| 2020–2021 | 12-1 动量 | −0.004 | −0.17 | −0.52 | 24.2% | 23.0% | +1.2% |
-| | 岭回归 | 0.005 | 0.21 | 0.42 | 23.0% | | 0.0% |
-| | LightGBM | −0.002 | −0.09 | 0.49 | 29.9% | | +7.0% |
-| 2022–保留集前 | 12-1 动量 | 0.029 | 1.46 | 0.63 | 23.2% | 8.1% | +15.2% |
-| | 岭回归 | 0.019 | 1.05 | 0.46 | 6.9% | | −1.2% |
-| | LightGBM | 0.014 | 1.00 | 0.41 | 9.1% | | +1.0% |
-
-文档里的期望是「LightGBM 的 IC 一直不低于单因子」，这一条**没有成立**：在 2011–15 年和 2022 年以后，动量的 IC 更高。比较稳定的结论是，LightGBM 的多空夏普在每个时段都为正（0.41–0.64），而动量在 2016–2021 年为负。
-
-**成本敏感性（前 10% 只做多，相对 SPY 的年化超额）**：
-
-| 模型（周换手） | 0bp | 10bp | 20bp | 30bp |
-|---|---|---|---|---|
-| 12-1 动量（15%） | +9.9% | +8.0% | +6.1% | +4.3% |
-| 岭回归（59%） | +9.2% | +1.8% | −5.1% | −11.6% |
-| LightGBM（44%） | +11.6% | +6.0% | +0.6% | −4.5% |
-
-**训练窗口（共同测试期从 2014-01-02 开始，扣 10bp）**：
-
-| 训练窗口 | 岭回归 IC | 岭回归多空夏普 | LightGBM IC | LightGBM 多空夏普 | LightGBM 超额 |
-|---|---|---|---|---|---|
-| 3 年 | 0.007 | 0.30 | 0.005 | 0.40 | +3.9% |
-| 5 年 | 0.013 | 0.37 | 0.009 | 0.49 | +4.8% |
-| 8 年 | 0.016 | 0.54 | 0.014 | 0.73 | +7.8% |
-
-窗口越长越好，但差距在统计上不显著。为了不在开发期的测试集上调参，保留集仍用预先定好的 5 年。
-
-## S7 保留集（2024-11-01 至 2026-11-18，只跑一次）
-
-冻结的设定（`config.HOLDOUT_*`，在第一次运行保留集之前就已提交）：训练窗口 5 年、每 6 个月重新训练、单边成本 10bp，主方案是每两周调仓，同时报告每周调仓的结果。
-
-| 模型 | 保留集 IC（106 周） | t | 开发期 IC | 开发期各期 IC 的最小值到最大值 | 保留集各期 IC（周数） |
-|---|---|---|---|---|---|
-| 12-1 动量 | 0.017 | 0.84 | 0.013 | −0.074 到 +0.075 | −0.011 (26), +0.046 (27), +0.044 (25), −0.022 (27), +0.391 (1) |
-| 岭回归 | 0.032 | 1.46 | 0.012 | −0.058 到 +0.069 | −0.003 (26), +0.091 (27), +0.036 (25), −0.008 (27), +0.335 (1) |
-| LightGBM | 0.029 | 1.40 | 0.010 | −0.042 到 +0.046 | −0.006 (26), +0.079 (27), +0.037 (25), −0.004 (27), +0.284 (1) |
-
-保留集的 IC 落在开发期各期的波动范围之内。106 周 IC 均值的标准误约 0.019，所以和开发期没有显著差别，**没有过拟合的迹象**。第 5 期（2026-11-01 至 11-18）只有 1 周有标签，那个 0.3 左右的值是单周的噪声，不是泄漏：前 4 期每周的 IC 在 −0.4 到 +0.4 之间来回摆动，均值接近 0。
-
-| 组合（保留集） | 年化收益 | 年化波动 | 夏普 | 最大回撤 | 超额(vs SPY) | 周换手 |
+| Strategy | Dev Sharpe | Dev excess vs SPY | **Holdout CAGR** | **Holdout Sharpe** | **Holdout max DD** | **Holdout excess vs SPY** |
 |---|---|---|---|---|---|---|
-| 12-1 动量 前10%（每两周，扣 10bp） | 36.1% | 28.8% | 1.22 | −28.7% | +22.2% | 9.7% |
-| 岭回归 前10%（每两周，扣 10bp） | 34.0% | 29.5% | 1.14 | −25.8% | +20.1% | 20.9% |
-| LightGBM 前10%（每两周，扣 10bp） | 39.4% | 28.6% | 1.31 | −26.0% | +25.5% | 19.6% |
-| LightGBM 前10%（每周，扣 10bp） | 38.4% | 29.8% | 1.24 | −29.2% | +24.4% | 32.7% |
-| SPY | 13.9% | 15.2% | 0.93 | −16.9% | 0.0% | |
-| 等权股票池（不扣成本） | 16.1% | 14.1% | 1.13 | −15.9% | +2.2% | |
+| Main strategy | 0.75 | −3.5% | **6.4%** | **0.49** | **−12.6%** | **−7.9%** |
+| Variant 2 (same picks, no vol target) | 0.70 | +2.4% | 20.5% | 0.77 | −22.5% | +6.3% |
+| Main + Qwen sentiment | 0.71 | −4.1% | 5.8% | 0.44 | −13.4% | −8.5% |
+| SPY buy-and-hold | 0.83 | — | 14.3% | 0.87 | −18.8% | — |
+| SPY + same vol target | 0.92 | −2.3% | 9.6% | 0.76 | −15.3% | −4.6% |
 
-多空夏普（不扣成本）：动量 0.73、岭回归 0.80、LightGBM 0.87。
+**The same strategies on the naive universe (today's constituents, survivorship-biased):**
 
-**+20% 以上的超额超过了「可疑信号」表里的 +10%，按规定先查原因。** 查下来主要是幸存者偏差：成分股名单是在保留集结束时（2026-11-18）抓取的，名单里有 40 只股票是在保留集期间才纳入指数的（APO、APP、COIN、HOOD、RDDT、VRT、DDOG 等），它们正是因为涨得多才被纳入，而回测从 2024-11 起就允许买它们。只用当时已经在指数里的股票时，结果如下：
-
-| 只用已入指数的股票（保留集） | 年化收益 | 夏普 | 超额(vs SPY) | 多空夏普 | IC |
-|---|---|---|---|---|---|
-| 12-1 动量 前10%（每两周，扣 10bp） | 19.7% | 0.84 | +5.8% | 0.32 | 0.013 |
-| 岭回归 前10%（每两周，扣 10bp） | 19.6% | 0.79 | +5.7% | 0.48 | 0.027 |
-| LightGBM 前10%（每两周，扣 10bp） | 20.2% | 0.84 | +6.2% | 0.37 | 0.025 |
-| 等权股票池（不扣成本） | 13.0% | 0.97 | −0.9% | | |
-
-剩下约 +6% 的超额来自只有 2 年的样本（这段时间高动量、高波动的股票整体表现很好），而且还残留着「被剔除的公司缺失」那部分偏差，不能当作策略真实收益的估计。
-
-## 已知偏差
-
-1. **幸存者偏差（影响最大）**。股票池是 2026-11-18 的成分股名单，套用到全部历史上：(a) 后来才纳入指数的股票，从它们上市起就在股票池里，而它们往往是因为涨得多才被纳入；(b) 被剔除、被收购或破产的公司完全缺失。`data.universe.in_index_mask` 只去掉了 (a)（另外，`date_added` 是最近一次纳入的日期，曾被剔除又重新纳入的公司会被多排除一段时间）。(b) 要靠维基百科的变更表（已保存为 `data/sp500_changes.csv`）加上退市股票的价格数据才能修正，而 yfinance 拿不到退市股票，所以没有做。上面所有「相对 SPY 的超额」都应该理解为偏高的估计。
-2. **收盘成交**。假设在算出信号的同一个收盘价成交（标签和回测都是这样），没有考虑隔夜跳空。更严格的做法是在 t+1 日开盘成交。
-3. **成本模型很简单**：固定的单边 bp，没有冲击成本和买卖价差的变化；只做多，不涉及融券成本。多空组合只用来判断信号，不扣成本。
-4. **数据质量**：yfinance 的复权价偶尔有异常（全样本里单日涨跌幅超过 50% 的只有 34 次，多数是 2008–09 年和 2020 年 3 月的真实行情）。用排名特征可以降低异常值的影响，但没有逐一核对。
-5. **股票数量随时间变化**：开发期从每天 383 只增加到 498 只（因为当前成分股里有很多是后来才上市的），所以早期「前 10%」的股票数更少。
-
-对照「可疑信号」表：开发期周度 IC 最高 0.013（可疑线 0.10），多空夏普最高 0.49（可疑线 2.0），都在常见范围内。只做多相对 SPY 的超额（开发期 +1.8% 到 +8.0%，保留集 +20% 到 +25%）高于常见范围；这两项上面都已经查过，用幸存者偏差可以解释。
-
-## 给第 2–5 步用的公共接口
-
-| 模块 | 接口 | 说明 |
+| Strategy | Holdout Sharpe | Holdout excess vs SPY |
 |---|---|---|
-| `config` | `HOLDOUT_START`, `SEED`, `HORIZON`, `TRAIN_YEARS`, `TEST_MONTHS`, `EMBARGO_DAYS`, `COST_BPS`, 路径常量 | 所有参数都集中在这里 |
-| `data.loader` | `load_panel(include_holdout=False) -> Panel` | `Panel.adj_close / close / open / high / low / volume`：日期 × 股票的宽表（不含 SPY）；`Panel.spy`：SPY 的各个字段。默认只给 `HOLDOUT_START` 之前的数据 |
-| | `load_prices(include_holdout=False)` | 原始长表 |
-| | `to_panel(long_df)`, `Panel.truncate(end)` | 把长表转成 `Panel`；截掉某个日期之后的数据，可用来写未来数据测试 |
-| `data.universe` | `get_universe(date)`, `universe_mask(panel)`, `in_index_mask(panel)`, `load_constituents()` | 股票池；`load_constituents()` 带 GICS 行业（第 5 步做行业对照组会用到） |
-| `cv` | `walk_forward_splits(dates, train_years=5, test_months=6, embargo_days=5, test_start=None, test_end=HOLDOUT_START)` | 返回 `[(train_dates, test_dates), ...]`；跑保留集时传 `test_start=HOLDOUT_START, test_end=None` |
-| | `train_valid_split(dates, valid_frac=0.2, embargo_days=5)`, `week_end_dates(dates)` | 训练窗口内部划出验证集；每周最后一个交易日 |
-| `metrics` | `cross_sectional_ic(pred, label, dates=None)`, `ic_summary(ic)` | IC 序列；均值、标准差、ICIR、t 统计量、IC>0 占比 |
-| | `perf_stats(returns, periods_per_year)`, `max_drawdown`, `equity_curve`, `subperiod` | 日度数据传 `periods_per_year=252`（第 2、3 步） |
-| `features` | `build_features(panel, mask)`, 每个特征各一个函数, `cross_sectional_rank` | 第 4、5 步新增的特征可以直接拼到 `X` 上 |
-| `labels` | `make_labels(panel, mask)`, `forward_return(adj, h)` | |
-| `models` | `MomentumModel`, `RidgeModel`, `LGBMModel`（`fit(X, y)` / `predict(X)`）, `walk_forward_predict(make_model, X, y, splits)`, `shuffle_within_date` | 第 4、5 步：在 `X` 上加列，用同样的划分再跑一次 `LGBMModel`，就能比较加特征前后的差别 |
-| `backtest` | `backtest_long_only(pred_wide, adj, rebal_dates, ...)`, `long_short_returns`, `benchmark_returns`, `equal_weight_returns` | 返回的收益序列以持有期结束日为索引 |
-| `pipeline` | `build_dataset(include_holdout=False) -> Dataset(panel, mask, X, y, model_dates)`, `default_splits(ds)`, `run_model(name, ds, splits)` | 把上面这些串起来 |
+| Main strategy | 1.10 | +2.8% |
+| Variant 2 | 1.19 | **+26.0%** |
 
-## 文件结构
+Most of the gap between +26.0% and +6.3% comes from 40 stocks that joined the index during the holdout, such as APP, HOOD, COIN, RDDT and VRT. They joined because they had risen, and the naive universe holds them from the start. Excluding them for the whole period gives a middle figure of +15.3%.
 
+Other holdout checks:
+- **Signal stability.** The holdout IC is 0.029 (0.025 with point-in-time membership). This is inside the development range of −0.042 to +0.046. There is no sign of overfitting, but also no proof that the edge exists.
+- **LLM look-ahead.** All 4,328 holdout earnings releases are dated after Qwen2.5's training cutoff. Day-0 Q5−Q1 is +2.01% on raw text and +1.99% on anonymized text. Raw minus anonymized is −0.31% (t −1.0). The model did not do better on raw text, so there is no sign it recognised the companies. The tradable window stays at about 0: CAR[1,5] = −0.16%.
+- **Volatility forecast.** HAR + LGBM residual vs HAR: +16.7% log-MSE (DM t 4.0), +14.7% QLIKE (t 2.4). This is the only edge that held up on the holdout.
+- **Vol targeting cost return.** It halved drawdown, but after the April 2025 crash the volatility forecast spiked and exposure was cut sharply just before the V-shaped rebound (average exposure over the holdout was 60%). From May to August 2025 the main strategy made +9.9% while SPY made +16.7%.
+
+## Survivorship bias and multiple testing, stated plainly
+
+**Survivorship bias.** The universe is today's constituent list, which causes two separate errors:
+1. **Future joiners are present before they joined.** This is fixable with a point-in-time membership mask, which the headline table uses.
+2. **Firms that were delisted, acquired or went bankrupt are missing entirely.** This cannot be fixed with yfinance. It needs CRSP or a similar database. The headline table is therefore still biased upward, and every "excess vs SPY" figure in this repo should be read as an upper bound.
+
+**Multiple testing.** Across the project I counted 37 meaningfully distinct candidate configurations (lenient count) and 143 configurations whose returns I looked at (conservative count).
+
+| Test | Result |
+|---|---|
+| Core signal IC (t = 1.60, one-sided p = 0.055), adjusted | Bonferroni and Holm p = 1.0; Benjamini–Hochberg q = 0.14–0.56 |
+| Deflated Sharpe Ratio, variant 2 vs SPY (point-in-time membership), information ratio 0.28 | 0.85 unadjusted → **0.004–0.13** at N = 37–143 (significance threshold 0.95) |
+| Hansen SPA: does any tested strategy beat SPY? (point-in-time membership) | p = 0.36 over 99 configurations; p = 0.31 over the 4 pre-registered strategies. Cannot reject "none beats SPY" |
+| Same SPA test on the survivorship-biased universe | p = 0.02. This rejection is mostly an artifact of the bias |
+
+**Execution check.** I moved trades from the signal-day close to the next day's open. Results stayed the same or got slightly better: main strategy holdout Sharpe 0.49 → 0.52. The stock selection's excess return comes entirely from overnight returns spread over the whole holding period; the stocks do worse than average during the trading day. The first night after the signal adds nothing, so waiting one day to trade costs nothing.
+
+**How often the holdout was used.** I disclose it fully:
+1. Step 1 evaluated its own model on the holdout.
+2. The capstone pre-registered the final strategy and ran it once.
+3. A later robustness pass recomputed the stored holdout predictions with next-open execution, only as a check that could make the conclusion worse.
+
+No setting was ever chosen using holdout data.
+
+**Commit hashes.** The git history was rewritten once before publication, to replace the author email and to drop third-party data files from past commits. Timestamps and file contents are unchanged, so the order *pre-registration committed → holdout run* can still be checked. Documents and ledgers quote the pre-rewrite hashes; [COMMIT_MAP.md](COMMIT_MAP.md) maps old → new (for example the pre-registration `6fc5ec3` → `914b088`, the holdout run at `70fc993` → `61ced3c`).
+
+## What I'd do differently
+
+1. **Use a point-in-time universe with delisted firms from day one.** I built five steps on today's constituent list and fixed half the survivorship bias afterwards. CRSP through WRDS should be the starting point, not the last item on the list.
+2. **Keep a trial log from the first experiment.** I counted the trials after the fact, from READMEs and result files, which is why I can only give a range (N = 37–143). Logging every configuration as it is run makes the deflated Sharpe exact. Pre-registering each step, not only the final one, would have kept the count small.
+3. **Lock the holdout until the very end.** Step 1 opened it to check its own model, so the final run was the second look. Each intermediate step should have been judged on the development period only.
+4. **Run a power calculation before building.** With weekly IC ≈ 0.01 and IC volatility ≈ 0.17, a two-year holdout cannot confirm the signal: reaching t = 2 at biweekly rebalancing would take about 1,100 periods, roughly 43 years. Knowing this up front would have pointed me to problems with more statistical power, such as risk prediction, a broader or less efficient universe, or event windows I can actually trade.
+5. **Make realistic execution the default.** Trading at the next open and modeling spread and impact costs should be the baseline, with close-to-close as the sensitivity check. I had it the other way round.
+6. **Test the LLM where it actually adds information.** The model reads earnings releases well, but the market prices them by the close. The trading window that might be usable is between an after-hours release and the next open, which needs intraday data. Anonymizing executive names, not only company names, would also make the look-ahead check stricter.
+
+## Forward test (paper trading)
+
+Since the holdout has been used, the only clean out-of-sample evidence left is the future. [`paper/`](paper/README.md) runs the frozen strategy forward:
+
+- **Start.** The first rebalance was on **2026-11-27**, at that day's close, recorded on time with 50 names. No return before that date counts.
+- **Frozen spec.** The capstone spec hash `fda75f5b063dfddd` plus a forward-rules hash `5335d4bef67dd453` are checked on every run, and the job refuses to run if either changes.
+- **Four tracked lines.** Main strategy, variant 2, SPY, and SPY with the same vol target. Each is computed with close execution, the pre-registered default, and next-open execution.
+- **Universe.** The S&P 500 membership as it stands on each date. A forward test has no survivorship bias by construction.
+- **Ledgers.** `paper/ledger/positions.jsonl` holds target holdings and `daily.jsonl` holds daily NAV. Both are append-only and **hash-chained**: each entry stores the SHA-256 of the previous one. Each entry is committed to git as soon as it is written. Holdings must be in the ledger before the next market open to count as on time; runs that catch up after a missed day are flagged `late`.
+- **Schedule.** A user-level launchd job checks every hour and does whatever is due.
+- **What to expect.** After one year the standard error of the Sharpe ratio is about ±1.0, and of excess vs SPY about ±11%. The forward test can detect a strategy that breaks; it cannot prove an edge. Results are reported in [`paper/REPORT.md`](paper/REPORT.md).
+
+## Reproduce
+
+No third-party data is committed. Only download scripts are included, and each source is pinned where possible.
+
+```bash
+bash tools/setup_env.sh                                  # Python 3.11 venv via uv (on macOS also patches LightGBM's libomp path)
+.venv/bin/python -m data.download                        # S&P 500 list at a fixed Wikipedia revision + yfinance daily bars + ^VIX (~1 min)
+.venv/bin/python -m data.manifest                        # compare your download with the one this project used
+.venv/bin/python -m pytest                               # full suite (tests that need the 8-K data are skipped)
+.venv/bin/python -m experiments.run_all --fresh          # step 1: IC, backtests, placebos, robustness (~4 min)
+.venv/bin/python -m capstone.dev_run --price-only        # final strategy, development period (~1 min)
+# capstone.run_holdout refuses to run: the holdout result is already committed and may be run only once
 ```
-config.py            参数（日期、成本、窗口、种子、冻结的保留集设定）
-data/download.py     S1 下载（只需要一次）    data/loader.py  读缓存    data/universe.py  股票池
-features.py  labels.py  cv.py  models.py  metrics.py  backtest.py  pipeline.py
-experiments/         每个实验一个脚本，run_all.py 一条命令全部重跑；results/ 放表格，figures/ 放图
-tests/               pytest：拆股、未来数据（每个特征）、标签、划分、模型接口、回测机制、环境
-tools/               setup_env.sh（建环境、处理 libomp）、check_env.py
-vol/ regime/ text/   第 2–5 步
-```
 
-第 3 步（HMM 市场状态识别）的结果和说明见 [regime/README.md](regime/README.md)。
+**Data sources and pinning**
+- **Universe.** Wikipedia's "List of S&P 500 companies" at page revision `1384572480`, set as `config.WIKI_REVISION`. This revision gives exactly the 503 names used in the project.
+- **Prices.** yfinance. Yahoo revises history, so a fresh download will not be bit-identical. `data/prices_manifest.csv` records each ticker's date coverage and total log return in the project's original data, and `python -m data.manifest` lists any ticker whose data differs.
+- **Steps 4–5** need SEC EDGAR filings and GPU scoring, which are not part of the quick reproduction. Set a contact in `SEC_USER_AGENT` (SEC fair-access policy), then run `python -m text.download_8k` and the PC scoring flow described in [text/README.md](text/README.md).
 
-第 2 步（波动率预测 + 波动率目标仓位）的结果和说明见 [vol/README.md](vol/README.md)。
+**Fresh-clone check (2026-12-04).** I cloned the repo into an empty directory and ran the commands above.
+- **Prices.** 496 of 504 tickers matched the original data exactly. Yahoo no longer serves AES and TECH, SNDK's history changed, and 5 tickers have a few revised returns.
+- **Tests.** 295 passed; 2 were skipped because they need the 8-K data.
+- **Results.** Headline numbers moved only slightly:
 
-第 4 步（8-K 情绪因子）的结果和说明见 [text/README.md](text/README.md)。
+| Metric (development period) | Committed | Fresh clone |
+|---|---|---|
+| Main strategy Sharpe (naive universe / point-in-time membership) | 0.998 / 0.747 | 0.994 / 0.741 |
+| Main strategy excess vs SPY (point-in-time membership) | −3.5% | −3.6% |
+| Variant 2 excess vs SPY (point-in-time membership) | +2.4% | +1.9% |
+| LightGBM weekly IC (t-stat) | 0.010 (1.60) | 0.011 (1.76) |
+| LightGBM long-short Sharpe | 0.49 | 0.59 |
 
-第 5 步（10-K 业务描述 → 公司关联网络）的结果和说明见 [text/README_network.md](text/README_network.md)。
+The signal-level numbers move the most, which is consistent with a signal this close to zero. None of the conclusions changes.

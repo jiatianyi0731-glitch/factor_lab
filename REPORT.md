@@ -1,7 +1,7 @@
 # factor_lab 总报告：标普 500 周度选股，五步做完以后剩下什么
 
 这份报告写给不写代码的读者。每个数字都来自 `experiments/results/` 里的结果文件，文中标了出处。各步的细节在各自的 README 里：
-[第 1 步](README.md)、[第 2 步](vol/README.md)、[第 3 步](regime/README.md)、[第 4 步](text/README.md)、[第 5 步](text/README_network.md)。
+[第 1 步](README.zh-CN.md)、[第 2 步](vol/README.md)、[第 3 步](regime/README.md)、[第 4 步](text/README.md)、[第 5 步](text/README_network.md)。
 
 ## 一句话结论
 
