@@ -10,6 +10,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import json
 
 import numpy as np
 import pandas as pd
@@ -42,22 +44,55 @@ def feature_matrix(bundle: Bundle, features: str) -> pd.DataFrame:
     raise ValueError(features)
 
 
+def _cache_identity(bundle, model, features, X):
+    manifest = config.DATA_DIR / "prices_manifest.csv"
+    digest = hashlib.sha256()
+    digest.update(repr(list(X.columns)).encode())
+    for data in (X, bundle.ds.y):
+        digest.update(pd.util.hash_pandas_object(data, index=True).to_numpy().tobytes())
+    folds = [[[str(d[0]), str(d[-1]), hashlib.sha256(pd.DatetimeIndex(d).asi8.tobytes()).hexdigest()]
+              for d in split] for split in bundle.splits]
+    return dict(period=bundle.period, model=model, features=features,
+                manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                inputs=digest.hexdigest(), spec=spec.spec_hash(), folds=folds,
+                cutoff=str(bundle.holdout_start))
+
+
 def predictions(bundle: Bundle, model: str, features: str) -> pd.Series:
-    """walk-forward 样本外预测（``bundle.splits``）。真实数据时缓存在 preds/capstone_*.parquet。"""
+    """Cache only identified predictions, never reuse legacy files."""
+    X = feature_matrix(bundle, features)
+    dates = X.index.get_level_values("date")
+    expected = X.index[dates.isin(bundle.test_dates)].sort_values()
+
+    def validate(pred):
+        if not pred.index.equals(expected) or not pred.index.is_unique:
+            raise ValueError("unexpected prediction dates or tickers")
+        d = pred.index.get_level_values("date")
+        if bundle.is_holdout:
+            assert d.min() >= bundle.holdout_start, "保留集的预测只能在保留集期间"
+        elif bundle.period == "dev" and (d >= bundle.holdout_start).any():
+            raise ValueError("development prediction crosses cutoff")
+        return pred
+
     path = None
     if bundle.cache_dir is not None:
-        path = bundle.cache_dir / f"capstone_{bundle.period}_{model}_{features.replace('+', '_')}.parquet"
+        identity = _cache_identity(bundle, model, features, X)
+        encoded = json.dumps(identity, sort_keys=True).encode()
+        path = bundle.cache_dir / ("capstone_v2_" + hashlib.sha256(encoded).hexdigest() + ".parquet")
+        meta = path.with_suffix(".json")
         if path.exists():
-            return pd.read_parquet(path)["pred"]
-    X = feature_matrix(bundle, features)
+            if not meta.exists() or meta.read_bytes() != encoded:
+                raise ValueError("prediction cache identity mismatch")
+            return validate(pd.read_parquet(path)["pred"])
     pred, info = walk_forward_predict(MODELS[model], X, bundle.ds.y, bundle.splits)
-    if bundle.is_holdout:
-        d = pred.index.get_level_values("date")
-        assert d.min() >= bundle.holdout_start, "保留集的预测只能在保留集期间"
+    validate(pred)
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        pred.to_frame("pred").to_parquet(path)
-        pd.DataFrame(info).to_csv(path.with_name(path.stem + "_folds.csv"), index=False)
+        with meta.open("xb") as stream:
+            stream.write(encoded)
+        with path.open("xb") as stream:
+            pred.to_frame("pred").to_parquet(stream)
+        pd.DataFrame(info).to_csv(path.with_name(path.stem + "_folds.csv"), index=False, mode="x")
     return pred
 
 

@@ -141,3 +141,5 @@ bash tools/setup_env.sh                                  # Python 3.11 venv via 
 The signal-level numbers move the most, which is consistent with a signal this close to zero. None of the conclusions changes.
 
 Missing marks no longer erase earlier returns. Carry the last known valuation forward and freeze positions while the supplied price is missing. A gap may reflect a halt or a missing quote. Confirmed exits need documented proceeds or delisting returns, which are unavailable here. A prefilled input cannot identify a halt during the loader’s five-day fill window.
+
+New prediction caches use versioned names keyed by the price manifest, feature and label hashes, frozen spec, and exact fold calendars. A hit must match the metadata and the full expected date/ticker index. Mismatches stop the run. Legacy files are left intact.

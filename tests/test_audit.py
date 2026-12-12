@@ -66,3 +66,47 @@ def test_comparison_on_synthetic_bundle():
     assert result.loc["SPY", "CAGR_zero"] == result.loc["SPY", "CAGR_IRX"]
     assert result.loc["SPY", "Sharpe_IRX"] < result.loc["SPY", "Sharpe_zero"]
     assert result.loc["main", "CAGR_IRX"] != result.loc["main", "CAGR_zero"]
+
+
+def test_prediction_cache_identity(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from capstone import engine
+    from capstone.data import Bundle
+    monkeypatch.setattr(engine.config, "DATA_DIR", tmp_path)
+    manifest = tmp_path / "prices_manifest.csv"
+    manifest.write_text("one")
+    dates = pd.bdate_range("2019-01-01", periods=6)
+    idx = pd.MultiIndex.from_product([dates, ["A"]], names=["date", "ticker"])
+    ds = SimpleNamespace(X=pd.DataFrame({"x": range(6)}, index=idx),
+                         y=pd.Series(range(6), index=idx))
+    bundle = Bundle("dev", ds, pd.Timestamp("2024-11-01"),
+                    splits=[(dates[:2], dates[4:])], cache_dir=tmp_path)
+    calls = []
+
+    def fit(*args):
+        calls.append(1)
+        return ds.y.iloc[4:].rename("pred"), []
+
+    monkeypatch.setattr(engine, "walk_forward_predict", fit)
+
+    def predict():
+        return engine.predictions(bundle, "lgbm", "price")
+
+    assert predict().equals(predict()) and len(calls) == 1
+    manifest.write_text("two")
+    predict()
+    monkeypatch.setattr(engine.spec, "spec_hash", lambda: "new")
+    predict()
+    bundle.splits = [(dates[:3], dates[4:])]
+    predict()
+    ds.X.iloc[0, 0] = 10
+    predict()
+    assert len(calls) == 5
+    for path in tmp_path.glob("*.parquet"):
+        ds.y.iloc[:2].to_frame("pred").to_parquet(path)
+    with pytest.raises(ValueError, match="dates"):
+        predict()
+    for path in tmp_path.glob("*.json"):
+        path.write_text("{}")
+    with pytest.raises(ValueError, match="identity"):
+        predict()
