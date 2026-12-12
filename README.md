@@ -26,13 +26,34 @@ The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its o
 
 With cash interest held at zero, the revised missing-quote rule reproduced all 14 archived capstone rows within 1e−10 for CAGR, volatility, Sharpe and maximum drawdown. Across [eight baskets](experiments/results/dev_nav_check.csv) and 721 weekly intervals each, the largest difference between compounded daily and direct weekly returns was 1.78e−15. Synthetic gaps still matter because a missing end quote used to erase earlier gains or losses.
 
+The [capstone rerun](experiments/results/dev_irx_comparison.csv) spans 28 folds. Predictions start on 2011-01-03, with 3,475 daily returns from 2011-01-11 through 2024-10-31 after inception. Each pair compares zero cash interest and zero risk-free rate with observed ^IRX cash accrual and daily excess Sharpe. The spread is CAGR minus SPY CAGR in percentage points. Entry dates restrict purchases only. Survivorship bias remains.
+
+|Universe|Portfolio|CAGR old → new|Sharpe old → new|Spread vs SPY old → new|
+|---|---|---:|---:|---:|
+|Full|Main|14.26% → 14.64%|0.998 → 0.934|+0.71 → +1.10|
+|Full|Weekly|19.51% → 19.51%|0.794 → 0.747|+5.96 → +5.96|
+|Full|Biweekly unscaled|22.40% → 22.40%|0.890 → 0.843|+8.85 → +8.85|
+|Full|Main + Qwen|13.18% → 13.57%|0.931 → 0.867|-0.37 → +0.02|
+|Full|SPY|13.55% → 13.55%|0.831 → 0.757|+0.00 → +0.00|
+|Full|SPY vol target|11.21% → 11.35%|0.916 → 0.825|-2.34 → -2.20|
+|Full|Equal weight|17.76% → 17.76%|0.996 → 0.926|+4.21 → +4.21|
+|Entry filter|Main|10.08% → 10.33%|0.747 → 0.675|-3.47 → -3.22|
+|Entry filter|Weekly|11.18% → 11.18%|0.539 → 0.490|-2.37 → -2.37|
+|Entry filter|Biweekly unscaled|15.92% → 15.92%|0.701 → 0.653|+2.37 → +2.37|
+|Entry filter|Main + Qwen|9.44% → 9.72%|0.707 → 0.637|-4.11 → -3.83|
+|Entry filter|SPY|13.55% → 13.55%|0.831 → 0.757|+0.00 → +0.00|
+|Entry filter|SPY vol target|11.21% → 11.35%|0.916 → 0.825|-2.34 → -2.20|
+|Entry filter|Equal weight|15.26% → 15.26%|0.889 → 0.818|+1.71 → +1.71|
+
+Interest lifts the entry-filtered main strategy’s CAGR, which remains below SPY. Subtracting the risk-free return lowers Sharpe. In the [S6 weekly comparison](experiments/results/dev_weekly_comparison.csv), fully invested CAGR is unchanged. Compounding daily bill returns weekly and annualizing at 52 weeks gives full-universe weekly Sharpe for momentum, ridge, LightGBM, SPY and equal weight of 1.006 → 0.948, 0.639 → 0.595, 0.787 → 0.741, 0.865 → 0.787, 1.009 → 0.938, respectively. Long-short spreads remain signal diagnostics.
+
 ## Holdout (2024-11-05 to 2026-11-18, 511 trading days, second look)
 
 Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanced every 2 weeks, with a 15% vol target (EWMA of the held basket), 10 bp per side. Spec hash `fda75f5b063dfddd` ([PREREGISTRATION.md](capstone/PREREGISTRATION.md)).
 
 **Current constituent list + entry-date filter.** A stock can only be bought after the date it joined the index.
 
-| Strategy | Dev Sharpe | Dev excess vs SPY | **Holdout CAGR** | **Holdout Sharpe** | **Holdout max DD** | **Holdout excess vs SPY** |
+| Strategy | Dev Sharpe (zero rate) | Dev excess vs SPY (zero rate) | **Holdout CAGR** | **Holdout Sharpe** | **Holdout max DD** | **Holdout excess vs SPY** |
 |---|---|---|---|---|---|---|
 | Main strategy | 0.75 | −3.5% | **6.4%** | **0.49** | **−12.6%** | **−7.9%** |
 | Variant 2 (same picks, no vol target) | 0.70 | +2.4% | 20.5% | 0.77 | −22.5% | +6.3% |
