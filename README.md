@@ -131,7 +131,19 @@ Since the holdout has been used, the only clean out-of-sample evidence left is t
 - **Schedule.** A user-level launchd job checks every hour and does whatever is due.
 - **What to expect.** After one year the standard error of the Sharpe ratio is about ±1.0, and of excess vs SPY about ±11%. The forward test can detect a strategy that breaks; it cannot prove an edge. Results are reported in [`paper/REPORT.md`](paper/REPORT.md).
 
-## Reproduce
+## Development-only verification
+
+Use the project Python 3.11 environment. This check uses synthetic inputs and a temporary cache.
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -B -m pytest -o addopts='' -p no:cacheprovider -q tests/test_audit.py
+```
+
+For the full isolated replay, use the development scripts in the local FIX_REPORT.md appendix with the verified `data/cache/dev/` snapshot and a new output directory. Skip the one-time export. The snapshot is local. Stop if it is missing.
+
+## Historical full-data workflow
+
+**Do not run this block for development-only checks.** Full pytest includes real-data fixtures. The default `experiments.run_all` includes S7 holdout evaluation and `--fresh` deletes predictions. Neither `--no-holdout` nor `capstone.dev_run --price-only` prevents the generic loader from opening mixed files.
 
 No third-party data is committed. Only download scripts are included, and each source is pinned where possible.
 

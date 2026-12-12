@@ -68,15 +68,27 @@ bash tools/setup_env.sh
 
 检查环境：运行 `.venv/bin/python tools/check_env.py`，它会实际训练一个小 LightGBM 模型（`pytest` 里的 `tests/test_env.py` 也会做同样的检查）。
 
-## 一条命令重跑
+## 仅验证开发期
+
+在项目 Python 3.11 环境执行以下合成测试，只用临时预测缓存。
+
+```bash
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -B -m pytest -o addopts='' -p no:cacheprovider -q tests/test_audit.py
+```
+
+完整开发期复验使用本地 FIX_REPORT.md 附录中的开发期脚本、已校验的 `data/cache/dev/` 快照和新输出目录。跳过一次性导出。快照未入库，缺失时停止。
+
+## 历史全量流程
+
+**开发期验收禁止执行下列命令。** 全套 pytest 包含真实数据夹具。`experiments.run_all` 默认执行 S7 保留集评估，`--fresh` 会删除预测。即使指定 `--no-holdout` 或使用 `capstone.dev_run --price-only`，通用加载器仍可能打开混合文件。
 
 ```bash
 .venv/bin/python -m data.download                # 只需要一次（要联网），写出 data/cache/prices.parquet
-.venv/bin/python -m pytest                       # 58 个测试：拆股、未来数据、标签、划分、回测机制、环境
+.venv/bin/python -m pytest                       # 全量测试，包含真实行情
 .venv/bin/python -m experiments.run_all --fresh  # 从缓存重跑全部结果（含保留集），约 6 分钟
 ```
 
-`run_all` 依次运行 `experiments/` 下的脚本：`s1_s3_data_checks`、`s5_ic`、`s6_backtest`、`placebo`、`s7_robustness`、`s7_holdout`。表格写到 `experiments/results/*.md` 和 `*.json`，图写到 `experiments/figures/`。模型预测缓存在 `experiments/results/preds/`（不进 git），加 `--fresh` 会先删掉再重算。随机种子是固定的（`config.SEED = 42`，LightGBM 设了 `deterministic=True`，回测里排名打平时用带种子的随机数），重跑得到的数字完全一致。下面的表都直接取自 `experiments/results/`。
+`run_all` 依次运行 `experiments/` 下的脚本：`s1_s3_data_checks`、`s5_ic`、`s6_backtest`、`placebo`、`s7_robustness`、`s7_holdout`。表格写到 `experiments/results/*.md` 和 `*.json`，图写到 `experiments/figures/`。模型预测缓存在 `experiments/results/preds/`（不进 git），加 `--fresh` 会先删掉再重算。随机种子是固定的（`config.SEED = 42`，LightGBM 设了 `deterministic=True`，回测里排名打平时用带种子的随机数），重新下载行情可能因数据源修订而产生差异。下面的表都直接取自 `experiments/results/`。
 
 注意：`data.download` 下载的是「至今」的数据，换一天重新下载，保留集的结尾就会变。要复现本文的数字，请用同一份缓存（截至 2026-11-18）。
 
