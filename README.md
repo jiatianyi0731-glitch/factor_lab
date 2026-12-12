@@ -22,6 +22,10 @@ The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its o
 | 4. 8-K sentiment | FinBERT and Qwen2.5-7B (constrained, logprob-scored) on 75,855 filings, with anonymized and original texts | On earnings releases, Qwen's top-minus-bottom quintile day-0 reaction is +2.00% (t 9.3). The tradable CAR[1,5] is −0.12%. Adding sentiment to the LightGBM model raises its long-short Sharpe from 0.49 to 0.58, but a placebo also reaches 0.56. Weekly IC difference t = 0.55 | The LLM understands the text, but prices adjust on the announcement day |
 | 5. 10-K text network | bge-small embeddings of Item 1 (business description), top-10 peers per firm per year, peer-return lead-lag | 24% of peers share the firm's GICS sub-industry, vs 1.2% at random. The raw peer-gap IC of 0.017 (t 4.4) is matched by *random* peers and comes from the firm's own short-term reversal. Increment over GICS peers: ΔIC 0.000 (t 0.14) | No information beyond what GICS sectors already provide |
 
+## Development rerun through 2024-10-31
+
+With cash interest held at zero, the revised missing-quote rule reproduced all 14 archived capstone rows within 1e−10 for CAGR, volatility, Sharpe and maximum drawdown. Across [eight baskets](experiments/results/dev_nav_check.csv) and 721 weekly intervals each, the largest difference between compounded daily and direct weekly returns was 1.78e−15. Synthetic gaps still matter because a missing end quote used to erase earlier gains or losses.
+
 ## Holdout (2024-11-05 to 2026-11-18, 511 trading days, second look)
 
 Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanced every 2 weeks, with a 15% vol target (EWMA of the held basket), 10 bp per side. Spec hash `fda75f5b063dfddd` ([PREREGISTRATION.md](capstone/PREREGISTRATION.md)).
