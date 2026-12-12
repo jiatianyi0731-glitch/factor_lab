@@ -24,3 +24,9 @@ logs/
 
 # generated predictions (large; regenerate with experiments/run_all.py)
 experiments/results/preds/
+
+# local review notes (kept out of the repository)
+SECOND_AUDIT.md
+AUDIT.md
+FIX_REPORT.md
+一页纸总结.md
