@@ -147,3 +147,5 @@ New prediction caches use versioned names keyed by the price manifest, feature a
 The capstone guard applies at its entry point. The generic loader reads the entire table before filtering, and the default universe helper can request all dates. Proposed future isolation only: store distinct pre-cutoff and restricted files with independent manifests, deny the development account access to restricted storage, and verify the maximum development date before loading. The current cache and guard have not changed.
 
 Selection charges 10 bp on gross traded notional. The overlay charges 10 bp on absolute exposure changes. Shifting the signal drops the first underlying return, including the initial selection charge, while the overlay charges entry. Same-day trades across layers are not netted, so costs can be overstated. Frozen rules remain unchanged.
+
+Stock volatility labels exclude rows with filled prices in the next five sessions. This ex-post quality screen makes the evaluated sample unknowable in real time. Coverage has not been measured. The separate SPY volatility forecast (16.7% lower log-MSE) does not use this stock screen.
