@@ -149,3 +149,5 @@ The capstone guard applies at its entry point. The generic loader reads the enti
 Selection charges 10 bp on gross traded notional. The overlay charges 10 bp on absolute exposure changes. Shifting the signal drops the first underlying return, including the initial selection charge, while the overlay charges entry. Same-day trades across layers are not netted, so costs can be overstated. Frozen rules remain unchanged.
 
 Stock volatility labels exclude rows with filled prices in the next five sessions. This ex-post quality screen makes the evaluated sample unknowable in real time. Coverage has not been measured. The separate SPY volatility forecast (16.7% lower log-MSE) does not use this stock screen.
+
+Local hash chains show consistency but cannot independently date the paper ledger. A future owner-approved job could publish only reviewed ledger commits to a dedicated remote and log the server timestamp and failures. No automatic push is enabled by this work.
