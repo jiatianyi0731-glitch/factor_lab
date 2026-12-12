@@ -36,6 +36,16 @@ Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanc
 | SPY buy-and-hold | 0.83 | — | 14.3% | 0.87 | −18.8% | — |
 | SPY + same vol target | 0.92 | −2.3% | 9.6% | 0.76 | −15.3% | −4.6% |
 
+**Headline holdout numbers retain zero cash interest.** Saved returns lack daily positions and trades. Positive rates generally lift idle cash returns, but drift, bands and trading costs preclude an exact reconstruction from average exposure. The excess Sharpe can fall.
+
+For the fully invested rows below only, use the 510 common intervals between 511 saved dates (first start absent). The first return is excluded in both columns. [Yahoo ^IRX Close](https://finance.yahoo.com/quote/%5EIRX/history/) is an annual discount percentage. Use the last observed close strictly before the interval starts. With d=quote/100, [bill price per dollar](https://treasurydirect.gov/marketable-securities/understanding-pricing/) P=1−91d/360 assumes a 91-day tenor. Earn P^(−calendar days/91)−1 over weekends and holidays too. No synthetic rates. Risky weights drift against interest-bearing cash. Annual Sharpe uses √252 times mean daily excess divided by its sample SD.
+| | CAGR (0) | CAGR (^IRX) | Sharpe (0) | Sharpe (^IRX) |
+|---|---|---|---|---|
+| V1 | 16.53% | 16.53% | 0.650 | 0.519 |
+| V2 | 19.57% | 19.57% | 0.741 | 0.608 |
+| SPY | 13.64% | 13.64% | 0.841 | 0.603 |
+| EW | 12.48% | 12.48% | 0.854 | 0.587 |
+
 **The same strategies on the naive universe (today's constituents, survivorship-biased):**
 
 | Strategy | Holdout Sharpe | Holdout excess vs SPY |

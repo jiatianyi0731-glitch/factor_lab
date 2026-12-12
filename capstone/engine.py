@@ -5,7 +5,7 @@
     out = evaluate_period(load_bundle("dev"))   # dict：表格行 + 日收益序列
 
 时间约定都沿用第 1、2 步：第 t 天收盘出预测、收盘成交；选股组合的日收益扣第 1 步的调仓成本；
-波动率目标在第 t 天收盘按篮子的事前 EWMA 定仓位，赚 t+1 天的收益，剩下的钱持有现金（收益 0）。
+波动率目标在第 t 天收盘按篮子的事前 EWMA 定仓位，赚 t+1 天的收益，剩下的钱持有现金（旧口径收益 0，可传入实际区间利率）。
 """
 from __future__ import annotations
 
@@ -95,7 +95,7 @@ class StrategyRun:
 
 
 def run_strategy(bundle: Bundle, strat: spec.Strategy, pred: pd.Series, cost_bps: float = spec.COST_BPS,
-                 universe: pd.DataFrame | None = None) -> StrategyRun:
+                 universe: pd.DataFrame | None = None, risk_free: pd.Series | None = None) -> StrategyRun:
     adj = bundle.ds.panel.adj_close
     p = restrict(pred, universe)
     rebal = rebal_dates(bundle, p)
@@ -113,7 +113,7 @@ def run_strategy(bundle: Bundle, strat: spec.Strategy, pred: pd.Series, cost_bps
             raise ValueError(strat.vol_forecast)
         f = basket_ewma(port.baskets, adj)
         overlay = vol_target_returns(port.daily, f, target_vol=strat.vol_target, max_weight=strat.max_weight,
-                                     band=strat.band, cost_bps=cost_bps)
+                                     band=strat.band, cost_bps=cost_bps, risk_free=risk_free)
         daily = overlay.returns
     return StrategyRun(strat, daily.rename(strat.key), port, overlay)
 
@@ -123,7 +123,8 @@ def spy_daily(bundle: Bundle, index: pd.DatetimeIndex) -> pd.Series:
     return r.reindex(index).rename("SPY")
 
 
-def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = spec.COST_BPS) -> pd.Series:
+def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = spec.COST_BPS,
+                   risk_free: pd.Series | None = None) -> pd.Series:
     """对照：SPY 加同样的波动率目标（SPY 自己的 EWMA 预测，15%，5 个百分点不调整区间）。"""
     adj = bundle.ds.panel.spy["adj_close"]
     r = adj.pct_change()
@@ -131,7 +132,7 @@ def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = sp
     start = index[0]
     d0 = r.index[r.index.get_loc(start) - 1]   # 第一个收益日前一天收盘建仓
     res = vol_target_returns(r.loc[d0:], f.loc[d0:], target_vol=spec.BENCH_VOL_TARGET,
-                             band=spec.MAIN.band, cost_bps=cost_bps)
+                             band=spec.MAIN.band, cost_bps=cost_bps, risk_free=risk_free)
     return res.returns.reindex(index).rename("SPY_VT")
 
 
