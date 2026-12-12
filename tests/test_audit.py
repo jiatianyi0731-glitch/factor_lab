@@ -102,8 +102,23 @@ def test_prediction_cache_identity(tmp_path, monkeypatch):
     ds.X.iloc[0, 0] = 10
     predict()
     assert len(calls) == 5
+    import hashlib
+    import json
+    monkeypatch.setitem(engine.config.LGBM_PARAMS, "num_leaves", 123)
+    predict()
+    assert len(calls) == 6
+    for path in tmp_path.glob("*.parquet"):
+        frame = pd.read_parquet(path)
+        frame.iloc[0, 0] += 1
+        frame.to_parquet(path)
+    with pytest.raises(ValueError, match="checksum"):
+        predict()
     for path in tmp_path.glob("*.parquet"):
         ds.y.iloc[:2].to_frame("pred").to_parquet(path)
+        meta = path.with_suffix(".json")
+        data = json.loads(meta.read_text())
+        data["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+        meta.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="dates"):
         predict()
     for path in tmp_path.glob("*.json"):

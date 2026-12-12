@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import hashlib
+from io import BytesIO
 import json
 
 import numpy as np
@@ -47,12 +48,14 @@ def feature_matrix(bundle: Bundle, features: str) -> pd.DataFrame:
 def _cache_identity(bundle, model, features, X):
     manifest = config.DATA_DIR / "prices_manifest.csv"
     digest = hashlib.sha256()
-    digest.update(repr(list(X.columns)).encode())
+    digest.update(repr(list(X.dtypes.items())).encode())
+    digest.update(str(bundle.ds.y.dtype).encode())
     for data in (X, bundle.ds.y):
         digest.update(pd.util.hash_pandas_object(data, index=True).to_numpy().tobytes())
     folds = [[[str(d[0]), str(d[-1]), hashlib.sha256(pd.DatetimeIndex(d).asi8.tobytes()).hexdigest()]
               for d in split] for split in bundle.splits]
     return dict(period=bundle.period, model=model, features=features,
+                model_params=vars(MODELS[model]()),
                 manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
                 inputs=digest.hexdigest(), spec=spec.spec_hash(), folds=folds,
                 cutoff=str(bundle.holdout_start))
@@ -78,20 +81,26 @@ def predictions(bundle: Bundle, model: str, features: str) -> pd.Series:
     if bundle.cache_dir is not None:
         identity = _cache_identity(bundle, model, features, X)
         encoded = json.dumps(identity, sort_keys=True).encode()
-        path = bundle.cache_dir / ("capstone_v2_" + hashlib.sha256(encoded).hexdigest() + ".parquet")
+        path = bundle.cache_dir / ("capstone_v3_" + hashlib.sha256(encoded).hexdigest() + ".parquet")
         meta = path.with_suffix(".json")
         if path.exists():
-            if not meta.exists() or meta.read_bytes() != encoded:
+            metadata = json.loads(meta.read_bytes()) if meta.exists() else {}
+            if metadata.get("identity") != json.loads(encoded):
                 raise ValueError("prediction cache identity mismatch")
-            return validate(pd.read_parquet(path)["pred"])
+            payload = path.read_bytes()
+            if hashlib.sha256(payload).hexdigest() != metadata.get("sha256"):
+                raise ValueError("prediction cache checksum mismatch")
+            return validate(pd.read_parquet(BytesIO(payload))["pred"])
     pred, info = walk_forward_predict(MODELS[model], X, bundle.ds.y, bundle.splits)
     validate(pred)
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        with meta.open("xb") as stream:
-            stream.write(encoded)
+        payload = pred.to_frame("pred").to_parquet()
+        metadata = {"identity": identity, "sha256": hashlib.sha256(payload).hexdigest()}
+        with meta.open("x") as stream:
+            json.dump(metadata, stream, sort_keys=True)
         with path.open("xb") as stream:
-            pred.to_frame("pred").to_parquet(stream)
+            stream.write(payload)
         pd.DataFrame(info).to_csv(path.with_name(path.stem + "_folds.csv"), index=False, mode="x")
     return pred
 

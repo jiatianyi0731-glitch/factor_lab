@@ -167,7 +167,7 @@ The signal-level numbers move the most, which is consistent with a signal this c
 
 Missing marks no longer erase earlier returns. Carry the last known valuation forward and freeze positions while the supplied price is missing. A gap may reflect a halt or a missing quote. Confirmed exits need documented proceeds or delisting returns, which are unavailable here. A prefilled input cannot identify a halt during the loader’s five-day fill window.
 
-New prediction caches use versioned names keyed by the price manifest, feature and label hashes, frozen spec, and exact fold calendars. A hit must match the metadata and the full expected date/ticker index. Mismatches stop the run. Legacy files are left intact.
+New prediction caches use versioned names keyed by the price manifest, feature and label hashes, frozen spec, and exact fold calendars. The v3 cache also keys on model parameters and input dtypes. A hit must match the metadata, the SHA-256 of the Parquet bytes and the full expected date/ticker index. Mismatches stop the run. Legacy files are left intact.
 
 The capstone guard applies at its entry point. The generic loader reads the entire table before filtering, and the default universe helper can request all dates. For this rerun a one-time date filter wrote a separate development snapshot to `data/cache/dev/`. The price file contains 2,253,066 rows from 2005-01-03 to 2024-10-31. The local manifest records SHA-256 hashes and date bounds. Only these isolated inputs feed the replay. The original archive and guard are unchanged. Separate accounts and access controls for restricted storage remain future work.
 
