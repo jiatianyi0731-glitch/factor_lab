@@ -5,11 +5,14 @@
     out = evaluate_period(load_bundle("dev"))   # dict：表格行 + 日收益序列
 
 时间约定都沿用第 1、2 步：第 t 天收盘出预测、收盘成交；选股组合的日收益扣第 1 步的调仓成本；
-波动率目标在第 t 天收盘按篮子的事前 EWMA 定仓位，赚 t+1 天的收益，剩下的钱持有现金（收益 0）。
+波动率目标在第 t 天收盘按篮子的事前 EWMA 定仓位，赚 t+1 天的收益，剩下的钱持有现金（旧口径收益 0，可传入实际区间利率）。
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+from io import BytesIO
+import json
 
 import numpy as np
 import pandas as pd
@@ -42,22 +45,63 @@ def feature_matrix(bundle: Bundle, features: str) -> pd.DataFrame:
     raise ValueError(features)
 
 
+def _cache_identity(bundle, model, features, X):
+    manifest = config.DATA_DIR / "prices_manifest.csv"
+    digest = hashlib.sha256()
+    digest.update(repr(list(X.dtypes.items())).encode())
+    digest.update(str(bundle.ds.y.dtype).encode())
+    for data in (X, bundle.ds.y):
+        digest.update(pd.util.hash_pandas_object(data, index=True).to_numpy().tobytes())
+    folds = [[[str(d[0]), str(d[-1]), hashlib.sha256(pd.DatetimeIndex(d).asi8.tobytes()).hexdigest()]
+              for d in split] for split in bundle.splits]
+    return dict(period=bundle.period, model=model, features=features,
+                model_params=vars(MODELS[model]()),
+                manifest=hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                inputs=digest.hexdigest(), spec=spec.spec_hash(), folds=folds,
+                cutoff=str(bundle.holdout_start))
+
+
 def predictions(bundle: Bundle, model: str, features: str) -> pd.Series:
-    """walk-forward 样本外预测（``bundle.splits``）。真实数据时缓存在 preds/capstone_*.parquet。"""
+    """Cache only identified predictions, never reuse legacy files."""
+    X = feature_matrix(bundle, features)
+    dates = X.index.get_level_values("date")
+    expected = X.index[dates.isin(bundle.test_dates)].sort_values()
+
+    def validate(pred):
+        if not pred.index.equals(expected) or not pred.index.is_unique:
+            raise ValueError("unexpected prediction dates or tickers")
+        d = pred.index.get_level_values("date")
+        if bundle.is_holdout:
+            assert d.min() >= bundle.holdout_start, "保留集的预测只能在保留集期间"
+        elif bundle.period == "dev" and (d >= bundle.holdout_start).any():
+            raise ValueError("development prediction crosses cutoff")
+        return pred
+
     path = None
     if bundle.cache_dir is not None:
-        path = bundle.cache_dir / f"capstone_{bundle.period}_{model}_{features.replace('+', '_')}.parquet"
+        identity = _cache_identity(bundle, model, features, X)
+        encoded = json.dumps(identity, sort_keys=True).encode()
+        path = bundle.cache_dir / ("capstone_v3_" + hashlib.sha256(encoded).hexdigest() + ".parquet")
+        meta = path.with_suffix(".json")
         if path.exists():
-            return pd.read_parquet(path)["pred"]
-    X = feature_matrix(bundle, features)
+            metadata = json.loads(meta.read_bytes()) if meta.exists() else {}
+            if metadata.get("identity") != json.loads(encoded):
+                raise ValueError("prediction cache identity mismatch")
+            payload = path.read_bytes()
+            if hashlib.sha256(payload).hexdigest() != metadata.get("sha256"):
+                raise ValueError("prediction cache checksum mismatch")
+            return validate(pd.read_parquet(BytesIO(payload))["pred"])
     pred, info = walk_forward_predict(MODELS[model], X, bundle.ds.y, bundle.splits)
-    if bundle.is_holdout:
-        d = pred.index.get_level_values("date")
-        assert d.min() >= bundle.holdout_start, "保留集的预测只能在保留集期间"
+    validate(pred)
     if path is not None:
         path.parent.mkdir(parents=True, exist_ok=True)
-        pred.to_frame("pred").to_parquet(path)
-        pd.DataFrame(info).to_csv(path.with_name(path.stem + "_folds.csv"), index=False)
+        payload = pred.to_frame("pred").to_parquet()
+        metadata = {"identity": identity, "sha256": hashlib.sha256(payload).hexdigest()}
+        with meta.open("x") as stream:
+            json.dump(metadata, stream, sort_keys=True)
+        with path.open("xb") as stream:
+            stream.write(payload)
+        pd.DataFrame(info).to_csv(path.with_name(path.stem + "_folds.csv"), index=False, mode="x")
     return pred
 
 
@@ -95,7 +139,7 @@ class StrategyRun:
 
 
 def run_strategy(bundle: Bundle, strat: spec.Strategy, pred: pd.Series, cost_bps: float = spec.COST_BPS,
-                 universe: pd.DataFrame | None = None) -> StrategyRun:
+                 universe: pd.DataFrame | None = None, risk_free: pd.Series | None = None) -> StrategyRun:
     adj = bundle.ds.panel.adj_close
     p = restrict(pred, universe)
     rebal = rebal_dates(bundle, p)
@@ -113,7 +157,7 @@ def run_strategy(bundle: Bundle, strat: spec.Strategy, pred: pd.Series, cost_bps
             raise ValueError(strat.vol_forecast)
         f = basket_ewma(port.baskets, adj)
         overlay = vol_target_returns(port.daily, f, target_vol=strat.vol_target, max_weight=strat.max_weight,
-                                     band=strat.band, cost_bps=cost_bps)
+                                     band=strat.band, cost_bps=cost_bps, risk_free=risk_free)
         daily = overlay.returns
     return StrategyRun(strat, daily.rename(strat.key), port, overlay)
 
@@ -123,7 +167,8 @@ def spy_daily(bundle: Bundle, index: pd.DatetimeIndex) -> pd.Series:
     return r.reindex(index).rename("SPY")
 
 
-def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = spec.COST_BPS) -> pd.Series:
+def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = spec.COST_BPS,
+                   risk_free: pd.Series | None = None) -> pd.Series:
     """对照：SPY 加同样的波动率目标（SPY 自己的 EWMA 预测，15%，5 个百分点不调整区间）。"""
     adj = bundle.ds.panel.spy["adj_close"]
     r = adj.pct_change()
@@ -131,7 +176,7 @@ def spy_vol_target(bundle: Bundle, index: pd.DatetimeIndex, cost_bps: float = sp
     start = index[0]
     d0 = r.index[r.index.get_loc(start) - 1]   # 第一个收益日前一天收盘建仓
     res = vol_target_returns(r.loc[d0:], f.loc[d0:], target_vol=spec.BENCH_VOL_TARGET,
-                             band=spec.MAIN.band, cost_bps=cost_bps)
+                             band=spec.MAIN.band, cost_bps=cost_bps, risk_free=risk_free)
     return res.returns.reindex(index).rename("SPY_VT")
 
 

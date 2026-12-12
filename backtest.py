@@ -40,7 +40,7 @@ class BacktestResult:
 
 def period_returns(adj: pd.DataFrame, rebal_dates) -> pd.DataFrame:
     """Simple returns from r_k to r_{k+1}, indexed by r_k (last row dropped)."""
-    a = adj.loc[pd.DatetimeIndex(rebal_dates)]
+    a = adj.ffill().loc[pd.DatetimeIndex(rebal_dates)]
     return (a.shift(-1) / a - 1.0).iloc[:-1]
 
 
@@ -89,6 +89,14 @@ def _select(pred_row: np.ndarray, held: np.ndarray, top_frac: float,
     return sel
 
 
+def _rebalance(scores, w, prices, top_frac, buffer_frac, keys):
+    """Keep unquoted holdings at their marked weight. Never trade a stale mark."""
+    quoted = np.isfinite(prices) & (prices > 0)
+    sel = _select(np.where(quoted, scores, np.nan), w > 0, top_frac, buffer_frac, keys)
+    locked = np.where(quoted, 0., w)
+    return locked + sel * (max(0., 1. - locked.sum()) / max(sel.sum(), 1))
+
+
 def backtest_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
                        top_frac: float = config.TOP_FRAC, cost_bps: float = config.COST_BPS,
                        every: int = 1, buffer_frac: float | None = None) -> BacktestResult:
@@ -100,6 +108,7 @@ def backtest_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     rebal = pd.DatetimeIndex(rebal_dates)
     pred = pred.reindex(index=rebal, columns=adj.columns)
     R = period_returns(adj, rebal).to_numpy()
+    quotes = adj.loc[rebal].to_numpy()
     P = pred.to_numpy(dtype=float)
     keys = _tie_keys(P.shape)
     n = adj.shape[1]
@@ -107,13 +116,12 @@ def backtest_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     out_net, out_gross, out_to, out_n = [], [], [], []
     for k in range(len(rebal) - 1):
         if k % every == 0:
-            sel = _select(P[k], w > 0, top_frac, buffer_frac, keys[k])
-            target = sel / max(sel.sum(), 1)
+            target = _rebalance(P[k], w, quotes[k], top_frac, buffer_frac, keys[k])
         else:
             target = w
         trade = np.abs(target - w).sum()
         cost = trade * cost_bps / 1e4
-        r = np.nan_to_num(R[k], nan=0.0)
+        r = np.where(target > 0, R[k], 0.)
         gross = float(target @ r)
         out_net.append((1 - cost) * (1 + gross) - 1)
         out_gross.append(gross)

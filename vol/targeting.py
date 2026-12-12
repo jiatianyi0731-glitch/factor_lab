@@ -11,7 +11,7 @@
 * 仓位信号（``target_weights`` 或 ``vol_forecast``）以**决策日**为索引：第 s 天收盘算出，
   第 s 天收盘按它调仓，赚的是下一个交易日的收益 r_{s+1}。函数内部会把信号向后挪一天，
   所以调用方**不要**自己 shift。
-* 剩下的资金持有现金，收益为 0（和 ``metrics.perf_stats`` 的无风险利率 = 0 一致）。
+* 现金按传入的区间收益计息；以下简式为缺省零利率版本。
 * 仓位在两次调仓之间随价格漂移：w -> w (1 + r) / (1 + w r)。只有目标仓位和漂移后的
   实际仓位相差 >= ``band``（默认 5 个百分点）时才调仓，调仓就调到目标。
 * 成本 = |Δw| x ``cost_bps``（单边，按占组合净值的成交金额算），在调仓当天收盘扣除：
@@ -39,10 +39,12 @@ class PositionResult:
     turnover: pd.Series    # 前一天收盘的成交量 |Δw|（第一次建仓记为 0）
     cost: pd.Series        # 扣掉的成本（占净值的比例）
 
+    risk_free: pd.Series | None = None
+
     def stats(self, periods_per_year: int = 252, rolling: int = S.ROLLING_VOL_WINDOW,
               target_vol: float | None = None) -> dict:
         """perf_stats 的四项 + 平均仓位、年化换手、滚动波动率的起伏。"""
-        s = perf_stats(self.returns, periods_per_year)
+        s = perf_stats(self.returns, periods_per_year, self.risk_free)
         years = len(self.returns) / periods_per_year
         rv = self.returns.rolling(rolling).std() * np.sqrt(periods_per_year)
         out = {"ann_return": s["ann_return"], "ann_vol": s["ann_vol"], "sharpe": s["sharpe"],
@@ -56,7 +58,8 @@ class PositionResult:
 
 
 def apply_positions(asset_returns: pd.Series, target_weights: pd.Series, band: float = S.REBALANCE_BAND,
-                    cost_bps: float = S.COST_BPS, initial_weight: float = 0.0) -> PositionResult:
+                    cost_bps: float = S.COST_BPS, initial_weight: float = 0.0,
+                    risk_free: pd.Series | None = None) -> PositionResult:
     """按决策日的目标仓位持有一个风险资产 + 现金，带不调整区间和交易成本。
 
     Parameters
@@ -77,6 +80,9 @@ def apply_positions(asset_returns: pd.Series, target_weights: pd.Series, band: f
     if first is None:
         raise ValueError("target_weights 和 asset_returns 没有重叠的日期")
     r, tw = r.loc[first:], tw.loc[first:]
+    rf = risk_free.reindex(r.index) if risk_free is not None else None
+    if rf is not None and not np.isfinite(rf).all():
+        raise ValueError("missing cash accrual")
     R, T = r.to_numpy(), tw.to_numpy()
     n = len(R)
     w = float(initial_weight)
@@ -90,7 +96,7 @@ def apply_positions(asset_returns: pd.Series, target_weights: pd.Series, band: f
             w = tgt
         cost = trade * cost_bps / 1e4
         ri = R[i] if np.isfinite(R[i]) else 0.0
-        g = w * ri
+        g = w * ri + (1 - w) * (rf.iloc[i] if rf is not None else 0.)
         NET[i] = (1 - cost) * (1 + g) - 1
         GROSS[i] = g
         W[i] = w
@@ -102,7 +108,7 @@ def apply_positions(asset_returns: pd.Series, target_weights: pd.Series, band: f
     idx = r.index
     return PositionResult(pd.Series(NET, idx, name="net"), pd.Series(GROSS, idx, name="gross"),
                           pd.Series(W, idx, name="weight"), pd.Series(TO, idx, name="turnover"),
-                          pd.Series(C, idx, name="cost"))
+                          pd.Series(C, idx, name="cost"), rf)
 
 
 def vol_target_weights(vol_forecast: pd.Series, target_vol: float = 0.12,
@@ -115,7 +121,7 @@ def vol_target_weights(vol_forecast: pd.Series, target_vol: float = 0.12,
 
 def vol_target_returns(asset_returns: pd.Series, vol_forecast: pd.Series, target_vol: float = 0.12,
                        max_weight: float = S.MAX_WEIGHT, band: float = S.REBALANCE_BAND,
-                       cost_bps: float = S.COST_BPS) -> PositionResult:
+                       cost_bps: float = S.COST_BPS, risk_free: pd.Series | None = None) -> PositionResult:
     """波动率目标策略的日收益（第 3 步对比用的公共接口）。
 
     每天收盘：目标仓位 = min(``max_weight``, ``target_vol`` / ``vol_forecast``)，剩下持有现金；
@@ -140,7 +146,7 @@ def vol_target_returns(asset_returns: pd.Series, vol_forecast: pd.Series, target
         ``.stats(target_vol=...)`` 给出汇总指标。
     """
     w = vol_target_weights(vol_forecast, target_vol, max_weight)
-    return apply_positions(asset_returns, w, band=band, cost_bps=cost_bps)
+    return apply_positions(asset_returns, w, band=band, cost_bps=cost_bps, risk_free=risk_free)
 
 
 def buy_and_hold(asset_returns: pd.Series, start=None, weight: float = 1.0,

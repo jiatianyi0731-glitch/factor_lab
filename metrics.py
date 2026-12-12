@@ -12,7 +12,7 @@ Return series (any frequency; pass ``periods_per_year``: 52 weekly, 252 daily)::
 
 Conventions: returns are simple (not log) per-period returns; ``ann_return`` is
 the geometric (CAGR) return; ``sharpe`` = mean / std * sqrt(periods_per_year)
-with a zero risk-free rate; ``max_drawdown`` is negative (e.g. -0.35).
+on excess returns (zero rate by default); ``max_drawdown`` is negative (e.g. -0.35).
 """
 from __future__ import annotations
 
@@ -79,8 +79,8 @@ def max_drawdown(returns: pd.Series) -> float:
     return float((eq / peak - 1.0).min())
 
 
-def perf_stats(returns: pd.Series, periods_per_year: int = 52) -> dict:
-    """Annualised return (CAGR), volatility, Sharpe (rf = 0), max drawdown, number of periods."""
+def perf_stats(returns: pd.Series, periods_per_year: int = 52, risk_free: pd.Series | None = None) -> dict:
+    """Annualised return (CAGR), volatility, Sharpe (aligned simple excess returns, default rf = 0), max drawdown, number of periods."""
     r = pd.Series(returns).dropna()
     n = len(r)
     if n == 0:
@@ -88,7 +88,11 @@ def perf_stats(returns: pd.Series, periods_per_year: int = 52) -> dict:
     growth = float((1.0 + r).prod())
     ann_ret = growth ** (periods_per_year / n) - 1.0 if growth > 0 else -1.0
     vol = r.std(ddof=1) * np.sqrt(periods_per_year)
-    sharpe = r.mean() / r.std(ddof=1) * np.sqrt(periods_per_year) if r.std(ddof=1) > 0 else np.nan
+    excess = r if risk_free is None else r - risk_free.reindex(r.index)
+    if not np.isfinite(excess).all():
+        raise ValueError("missing or nonfinite excess return")
+    sd = excess.std(ddof=1)
+    sharpe = excess.mean() / sd * np.sqrt(periods_per_year) if sd > 0 else np.nan
     return {"ann_return": ann_ret, "ann_vol": vol, "sharpe": sharpe,
             "max_drawdown": max_drawdown(r), "n": n}
 
