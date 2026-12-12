@@ -10,7 +10,7 @@ The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its o
 
 - **Universe**: the 503 S&P 500 constituents as of 2026-11-18, with daily data from yfinance starting in 2005. Each week the model ranks the stocks and the strategy buys the top 10% equal-weighted, long only, at 10 bp per side.
 - **Development period**: 28 walk-forward test periods, 2011-01 to 2024-10. Each one trains on 5 years, tests on 6 months, and keeps a 5-day gap between the two.
-- **Holdout**: 2024-11-01 onward. The data loaders refuse to return holdout rows unless they are explicitly unlocked.
+- **Holdout**: 2024-11-01 onward. The dedicated capstone holdout entry point requires unlocking. Generic loaders can read the mixed cache.
 
 ## Results of the five steps (development period, out-of-sample)
 
@@ -144,7 +144,7 @@ Missing marks no longer erase earlier returns. Carry the last known valuation fo
 
 New prediction caches use versioned names keyed by the price manifest, feature and label hashes, frozen spec, and exact fold calendars. A hit must match the metadata and the full expected date/ticker index. Mismatches stop the run. Legacy files are left intact.
 
-The capstone guard applies at its entry point. The generic loader reads the entire table before filtering, and the default universe helper can request all dates. Proposed future isolation only: store distinct pre-cutoff and restricted files with independent manifests, deny the development account access to restricted storage, and verify the maximum development date before loading. The current cache and guard have not changed.
+The capstone guard applies at its entry point. The generic loader reads the entire table before filtering, and the default universe helper can request all dates. For this rerun a one-time date filter wrote a separate development snapshot to `data/cache/dev/`. The price file contains 2,253,066 rows from 2005-01-03 to 2024-10-31. The local manifest records SHA-256 hashes and date bounds. Only these isolated inputs feed the replay. The original archive and guard are unchanged. Separate accounts and access controls for restricted storage remain future work.
 
 Selection charges 10 bp on gross traded notional. The overlay charges 10 bp on absolute exposure changes. Shifting the signal drops the first underlying return, including the initial selection charge, while the overlay charges entry. Same-day trades across layers are not netted, so costs can be overstated. Frozen rules remain unchanged.
 
