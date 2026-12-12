@@ -1,6 +1,6 @@
 # factor_lab: weekly S&P 500 stock selection, tested to the point of breaking
 
-**What.** I built a walk-forward backtest for weekly S&P 500 stock selection and used it in five steps: price factors with LightGBM, volatility forecasting and vol targeting, HMM regimes, LLM sentiment on 75,855 8-K filings, and a 10-K text network. I then combined only the parts that passed a pre-written inclusion rule into one strategy and ran it once on a locked holdout (Nov 2024 – Nov 2026).
+**What.** I built a walk-forward backtest for weekly S&P 500 stock selection and used it in five steps: price factors with LightGBM, volatility forecasting and vol targeting, HMM regimes, LLM sentiment on 75,855 8-K filings, and a 10-K text network. I then combined only the parts that passed a pre-written inclusion rule into one strategy and ran the frozen final specification once, the second look at Nov 2024 – Nov 2026.
 **Main result.** With the current constituent list and an entry-date filter, there is no evidence that the strategy beats SPY. On the holdout it returned 6.4%/yr vs SPY 14.3% (Sharpe 0.49 vs 0.87), and no variant survives a multiple-testing adjustment. The one result that held up is risk prediction: an ML-corrected HAR volatility forecast beats plain HAR on the holdout by 16.7% in log-MSE (DM t = 4.0).
 **Why the result can be trusted.** Each model was trained on a rolling 5-year window and tested on the next 6 months, giving 28 out-of-sample test periods with a 5-day gap between training and test. Automated tests overwrite all data after day t and check that every feature computed on day t stays the same. Each result is compared with placebos: random signals, shuffled labels, shuffled scores and time-shifted positions. The final spec was hash-locked and committed before the holdout was opened, and the holdout was read once for the final strategy. Significance is adjusted for the number of configurations tried across the whole project (DSR, Holm/BH, Hansen SPA).
 
@@ -22,7 +22,7 @@ The full write-up (in Chinese) is in [REPORT.md](REPORT.md). Each step has its o
 | 4. 8-K sentiment | FinBERT and Qwen2.5-7B (constrained, logprob-scored) on 75,855 filings, with anonymized and original texts | On earnings releases, Qwen's top-minus-bottom quintile day-0 reaction is +2.00% (t 9.3). The tradable CAR[1,5] is −0.12%. Adding sentiment to the LightGBM model raises its long-short Sharpe from 0.49 to 0.58, but a placebo also reaches 0.56. Weekly IC difference t = 0.55 | The LLM understands the text, but prices adjust on the announcement day |
 | 5. 10-K text network | bge-small embeddings of Item 1 (business description), top-10 peers per firm per year, peer-return lead-lag | 24% of peers share the firm's GICS sub-industry, vs 1.2% at random. The raw peer-gap IC of 0.017 (t 4.4) is matched by *random* peers and comes from the firm's own short-term reversal. Increment over GICS peers: ΔIC 0.000 (t 0.14) | No information beyond what GICS sectors already provide |
 
-## Holdout (2024-11-05 to 2026-11-18, 511 trading days, run once)
+## Holdout (2024-11-05 to 2026-11-18, 511 trading days, second look)
 
 Pre-registered main strategy: step-1 LightGBM, top decile equal-weight, rebalanced every 2 weeks, with a 15% vol target (EWMA of the held basket), 10 bp per side. Spec hash `fda75f5b063dfddd` ([PREREGISTRATION.md](capstone/PREREGISTRATION.md)).
 
@@ -69,13 +69,11 @@ Other holdout checks:
 **Execution check.** I moved trades from the signal-day close to the next day's open. Results stayed the same or got slightly better: main strategy holdout Sharpe 0.49 → 0.52. The stock selection's excess return comes entirely from overnight returns spread over the whole holding period; the stocks do worse than average during the trading day. The first night after the signal adds nothing, so waiting one day to trade costs nothing.
 
 **How often the holdout was used.** I disclose it fully:
-1. Step 1 evaluated its own model on the holdout.
-2. The capstone pre-registered the final strategy and ran it once.
-3. A later robustness pass recomputed the stored holdout predictions with next-open execution, only as a check that could make the conclusion worse.
+1. 2026-11-18, S7 (`2b231e6`) evaluated its own model.
+2. 2026-11-20, final specification once, second look. Local commits (UTC−6) record the spec at 18:35:56 (`914b088`), phase A at 18:43:19 (`61ced3c`) and results at 18:46:27 (`ddec3a7`).
+3. 2026-11-21, next-open robustness check (`ca48278`).
 
-No setting was ever chosen using holdout data.
-
-**Commit hashes.** The git history was rewritten once before publication, to replace the author email and to drop third-party data files from past commits. Timestamps and file contents are unchanged, so the order *pre-registration committed → holdout run* can still be checked. Documents and ledgers quote the pre-rewrite hashes; [COMMIT_MAP.md](COMMIT_MAP.md) maps old → new (for example the pre-registration `6fc5ec3` → `914b088`, the holdout run at `70fc993` → `61ced3c`).
+The S7 outcome was known before final design. About eleven minutes separate the spec and results commits. History was rewritten for email and data removal ([map](COMMIT_MAP.md)). Local timestamps cannot independently prove execution order or exclude selection bias.
 
 ## What I'd do differently
 
