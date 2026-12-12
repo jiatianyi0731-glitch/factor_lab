@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 import config
-from backtest import _select, _tie_keys, backtest_long_only
+from backtest import backtest_long_only
 from vol import settings as S
 from vol.baselines import HARModel
 from vol.features import HAR_COLS
@@ -29,15 +29,8 @@ HISTORY_DAYS = 130  # 篮子历史收益的长度（EWMA 收敛需要 ~100 天�
 def weekly_targets(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
                    top_frac: float = config.TOP_FRAC) -> pd.DataFrame:
     """每个调仓日（最后一个除外）的目标权重（rebal x ticker），选股规则与第 1 步每周调仓版相同。"""
-    rebal = pd.DatetimeIndex(rebal_dates)
-    P = pred.reindex(index=rebal, columns=adj.columns).to_numpy(dtype=float)
-    keys = _tie_keys(P.shape)
-    held = np.zeros(adj.shape[1], dtype=bool)
-    rows = []
-    for k in range(len(rebal) - 1):
-        sel = _select(P[k], held, top_frac, None, keys[k])
-        rows.append(sel / max(sel.sum(), 1))
-    return pd.DataFrame(rows, index=rebal[:-1], columns=adj.columns)
+    from capstone.portfolio import daily_long_only
+    return daily_long_only(pred, adj, rebal_dates, top_frac=top_frac).baskets.iloc[:-1]
 
 
 def daily_portfolio_returns(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
@@ -49,22 +42,9 @@ def daily_portfolio_returns(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     """
     rebal = pd.DatetimeIndex(rebal_dates)
     weekly = backtest_long_only(pred, adj, rebal, top_frac=top_frac, cost_bps=cost_bps)
-    targets = weekly_targets(pred, adj, rebal, top_frac)
-    cost = weekly.turnover.to_numpy() * 2 * cost_bps / 1e4  # turnover = 单边 = 成交额 / 2
-    dates = adj.index
-    out = []
-    for k in range(len(rebal) - 1):
-        i0, i1 = dates.get_loc(rebal[k]), dates.get_loc(rebal[k + 1])
-        w = targets.iloc[k]
-        cols = w.index[w.to_numpy() > 0]
-        a = adj.iloc[i0:i1 + 1][cols]
-        end_ok = a.iloc[-1].notna() & a.iloc[0].notna()
-        rel = (a.ffill() / a.iloc[0]).where(end_ok, 1.0, axis=1).fillna(1.0)  # 周末价格缺失 -> 收益记 0（同第 1 步）
-        V = rel.to_numpy() @ w[cols].to_numpy()
-        r = V[1:] / V[:-1] - 1.0
-        r[0] = (1 - cost[k]) * (1 + r[0]) - 1.0
-        out.append(pd.Series(r, index=dates[i0 + 1:i1 + 1]))
-    return pd.concat(out).rename("portfolio"), targets, weekly
+    from capstone.portfolio import daily_long_only
+    port = daily_long_only(pred, adj, rebal, top_frac=top_frac, cost_bps=cost_bps)
+    return port.daily, port.baskets.iloc[:-1], weekly
 
 
 def basket_vol_features(targets: pd.DataFrame, adj: pd.DataFrame, history: int = HISTORY_DAYS) -> pd.DataFrame:

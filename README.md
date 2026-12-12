@@ -129,3 +129,5 @@ bash tools/setup_env.sh                                  # Python 3.11 venv via 
 | LightGBM long-short Sharpe | 0.49 | 0.59 |
 
 The signal-level numbers move the most, which is consistent with a signal this close to zero. None of the conclusions changes.
+
+Missing marks no longer erase earlier returns. Carry the last known valuation forward and freeze positions while the supplied price is missing. A gap may reflect a halt or a missing quote. Confirmed exits need documented proceeds or delisting returns, which are unavailable here. A prefilled input cannot identify a halt during the loader’s five-day fill window.

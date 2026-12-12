@@ -7,7 +7,7 @@
 * 第 k 个持有期（r_k 收盘到 r_{k+1} 收盘）开始时按目标权重持有，期内随价格漂移，不交易；
 * 调仓成本在 r_k 之后的第一个交易日扣除，所以期内复利后和 ``backtest_long_only(...).returns``
   完全一致（``tests/test_capstone.py`` 检查）；
-* 期初或期末价格缺失的股票，这一期收益记 0（同第 1 步）。
+* 缺失时沿用最近已知估值，缺报价时冻结旧仓且不新开仓。
 
 ``baskets``（每个调仓日的持仓集合，不交易的周也有一行）交给 ``vol.portfolio.basket_vol_features``
 算事前波动率：第 t 天收盘只用到第 t 天及以前的价格和第 t 天已知的持仓。
@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 import config
-from backtest import _select, _tie_keys
+from backtest import _rebalance, _tie_keys
 
 
 @dataclass
@@ -43,28 +43,23 @@ def daily_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
     rebal = pd.DatetimeIndex(rebal_dates)
     P = pred.reindex(index=rebal, columns=adj.columns).to_numpy(dtype=float)
     keys = _tie_keys(P.shape)
-    A = adj.to_numpy(dtype=float)
+    quotes = adj.loc[rebal].to_numpy()
+    A = adj.ffill().to_numpy(dtype=float)
     dates = adj.index
     n = adj.shape[1]
     w = np.zeros(n)
     daily, weekly, tos, rows = [], [], [], []
     for k in range(len(rebal) - 1):
         if k % every == 0:
-            sel = _select(P[k], w > 0, top_frac, buffer_frac, keys[k])
-            target = sel / max(sel.sum(), 1)
+            target = _rebalance(P[k], w, quotes[k], top_frac, buffer_frac, keys[k])
         else:
             target = w
         trade = np.abs(target - w).sum()
         cost = trade * cost_bps / 1e4
         i0, i1 = dates.get_loc(rebal[k]), dates.get_loc(rebal[k + 1])
         cols = np.flatnonzero(target > 0)
-        sub = pd.DataFrame(A[i0:i1 + 1][:, cols])
-        start, end = sub.iloc[0].to_numpy(), sub.iloc[-1].to_numpy()
-        ok = np.isfinite(start) & np.isfinite(end)
-        rel = (sub.ffill() / start).to_numpy().copy()
-        rel[:, ~ok] = 1.0
-        rel = np.nan_to_num(rel, nan=1.0)
-        V = rel @ target[cols] if len(cols) else np.ones(i1 - i0 + 1)
+        rel = A[i0:i1 + 1, cols] / A[i0, cols]
+        V = rel @ target[cols] + (1. - target.sum())
         r = V[1:] / V[:-1] - 1.0
         r[0] = (1 - cost) * (1 + r[0]) - 1.0
         daily.append(pd.Series(r, index=dates[i0 + 1:i1 + 1]))
@@ -72,8 +67,8 @@ def daily_long_only(pred: pd.DataFrame, adj: pd.DataFrame, rebal_dates,
         weekly.append((1 - cost) * (1 + gross) - 1)
         tos.append(trade / 2)
         rows.append(target.copy())
-        # 漂移：和 backtest_long_only 相同（期初或期末缺价的股票收益记 0）
-        Rk = np.nan_to_num(A[i1] / A[i0] - 1.0, nan=0.0)
+        Rk = np.zeros(n)
+        Rk[cols] = rel[-1] - 1.
         g = float(target @ Rk)
         w = target * (1 + Rk) / (1 + g) if (1 + g) != 0 else target
     rows.append(rows[-1] if rows else np.zeros(n))
