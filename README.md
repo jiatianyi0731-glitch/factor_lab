@@ -143,3 +143,5 @@ The signal-level numbers move the most, which is consistent with a signal this c
 Missing marks no longer erase earlier returns. Carry the last known valuation forward and freeze positions while the supplied price is missing. A gap may reflect a halt or a missing quote. Confirmed exits need documented proceeds or delisting returns, which are unavailable here. A prefilled input cannot identify a halt during the loader’s five-day fill window.
 
 New prediction caches use versioned names keyed by the price manifest, feature and label hashes, frozen spec, and exact fold calendars. A hit must match the metadata and the full expected date/ticker index. Mismatches stop the run. Legacy files are left intact.
+
+The capstone guard applies at its entry point. The generic loader reads the entire table before filtering, and the default universe helper can request all dates. Proposed future isolation only: store distinct pre-cutoff and restricted files with independent manifests, deny the development account access to restricted storage, and verify the maximum development date before loading. The current cache and guard have not changed.
